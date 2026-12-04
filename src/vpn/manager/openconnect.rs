@@ -10,8 +10,8 @@ use crate::models::{AppSettings, CertPinPrompt, LogLevel, VpnProfile, VpnProtoco
 use crate::platform::{configure_background_command, resolve_binary, terminate_child_tree};
 use crate::vpn::manager::{ActiveTunnel, ManagerInner, SessionErrorCapture, VpnManager};
 use crate::vpn::openconnect::{
-    build_openconnect_args, extract_servercert_pin, find_windows_vpnc_script,
-    parse_openconnect_output, OpenConnectEvent,
+    build_openconnect_args, ensure_bundled_windows_vpnc_script, extract_servercert_pin,
+    find_windows_vpnc_script, parse_openconnect_output, OpenConnectEvent,
 };
 use crate::vpn::state::TunnelState;
 
@@ -44,7 +44,8 @@ impl VpnManager {
             )
         })?;
 
-        let vpnc_script = find_windows_vpnc_script(Some(&bin));
+        let vpnc_script = ensure_bundled_windows_vpnc_script(&self.runtime_temp_dir)
+            .or_else(|| find_windows_vpnc_script(Some(&bin)));
         let args = build_openconnect_args(
             &profile,
             vpnc_script.as_deref(),

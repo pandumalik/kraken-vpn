@@ -75,13 +75,21 @@ impl TrayController {
                 });
             } else if event.id == quit_id {
                 quit_menu.store(true, Ordering::SeqCst);
+                let mgr = manager.clone();
+                let ctx_c = ctx.clone();
                 let raw = hwnd_menu.load(Ordering::SeqCst);
-                if raw != 0 {
-                    restore_window(raw);
-                    post_close_window(raw);
-                }
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                ctx.request_repaint();
+                std::thread::spawn(move || {
+                    mgr.disconnect_sync("Application closed");
+                    if raw != 0 {
+                        restore_window(raw);
+                        post_close_window(raw);
+                    }
+                    ctx_c.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    ctx_c.send_viewport_cmd(egui::ViewportCommand::Close);
+                    ctx_c.request_repaint();
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    std::process::exit(0);
+                });
             }
         }));
 

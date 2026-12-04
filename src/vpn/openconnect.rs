@@ -58,6 +58,29 @@ pub fn format_openconnect_target(server: &str, port: Option<u16>) -> Result<Stri
     }
 }
 
+#[cfg(windows)]
+const BUNDLED_WINDOWS_VPNC_SCRIPT: &str = include_str!("../../resources/vpnc-script-win.js");
+
+pub fn ensure_bundled_windows_vpnc_script(runtime_temp_dir: &Path) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        if std::fs::create_dir_all(runtime_temp_dir).is_err() {
+            return None;
+        }
+        let target = runtime_temp_dir.join("kraken-vpnc-script-win.js");
+        if std::fs::write(&target, BUNDLED_WINDOWS_VPNC_SCRIPT).is_ok() {
+            Some(target)
+        } else {
+            None
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = runtime_temp_dir;
+        None
+    }
+}
+
 pub fn find_windows_vpnc_script(openconnect_binary: Option<&Path>) -> Option<PathBuf> {
     #[cfg(windows)]
     {

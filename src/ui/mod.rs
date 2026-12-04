@@ -26,7 +26,10 @@ use crate::store::ProfileStore;
 use crate::telemetry::TelemetrySnapshot;
 use crate::tray::TrayController;
 use crate::ui::theme::{apply_stitch_theme, install_fonts, semibold, Palette};
-use crate::updater::{check_for_updates, UpdateCheckResult};
+use crate::updater::{
+    check_for_updates, download_update, launch_downloaded_update, ReleaseInfo, UpdateCheckResult,
+    UpdateDownloadEvent, UpdateDownloadState,
+};
 use crate::vpn::manager::VpnManager;
 use crate::vpn::openconnect::OpenConnectTestResult;
 use crate::vpn::state::TunnelState;
@@ -64,6 +67,9 @@ pub struct KrakenApp {
     pub update_check_rx: Option<Receiver<UpdateCheckResult>>,
     pub update_status: Option<UpdateCheckResult>,
     pub update_notify_on_finish: bool,
+    pub update_download_rx: Option<Receiver<UpdateDownloadEvent>>,
+    pub update_download_state: UpdateDownloadState,
+    pub update_auto_install: bool,
 }
 
 impl KrakenApp {
@@ -142,6 +148,9 @@ impl KrakenApp {
             update_check_rx: None,
             update_status: None,
             update_notify_on_finish: false,
+            update_download_rx: None,
+            update_download_state: UpdateDownloadState::Idle,
+            update_auto_install: false,
         };
         app.start_update_check(false);
         app
@@ -158,6 +167,53 @@ impl KrakenApp {
             let res = check_for_updates();
             let _ = tx.send(res);
         });
+    }
+
+    pub fn start_update_download(&mut self, release: ReleaseInfo, auto_install: bool) {
+        if self.update_download_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.update_download_rx = Some(rx);
+        self.update_download_state = UpdateDownloadState::Downloading {
+            downloaded: 0,
+            total: release.installer_size,
+        };
+        self.update_auto_install = auto_install;
+        let dest_dir = std::env::temp_dir().join("KrakenVPN_updates");
+        std::thread::spawn(move || {
+            download_update(&release, &dest_dir, &tx);
+        });
+    }
+
+    pub fn apply_downloaded_update(
+        &mut self,
+        ctx: &egui::Context,
+        installer_path: &std::path::Path,
+        is_setup_installer: bool,
+    ) {
+        self.manager.disconnect_sync("Updating Kraken VPN");
+        for entry in self.manager.take_pending_history() {
+            let _ = self.store.append_history(entry);
+        }
+        match launch_downloaded_update(installer_path, is_setup_installer) {
+            Ok(()) => {
+                self.quit_requested = true;
+                if let Some(ref tray) = self.tray {
+                    tray.request_quit();
+                }
+                self.tray = None;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                std::thread::spawn(|| {
+                    std::thread::sleep(Duration::from_millis(500));
+                    std::process::exit(0);
+                });
+            }
+            Err(e) => {
+                self.update_download_state = UpdateDownloadState::Error(e.clone());
+                self.notify(e, true);
+            }
+        }
     }
 
     pub fn logs_snapshot(&mut self) -> &[DiagnosticsLine] {
@@ -248,7 +304,7 @@ impl KrakenApp {
         });
     }
 
-    fn sync_background_events(&mut self) {
+    fn sync_background_events(&mut self, ctx: &egui::Context) {
         let new_history = self.manager.take_pending_history();
         for entry in new_history {
             match self.store.append_history(entry) {
@@ -317,6 +373,63 @@ impl KrakenApp {
             }
         }
 
+        let mut ready_to_auto_install: Option<(std::path::PathBuf, bool)> = None;
+        let mut download_notice: Option<(String, bool)> = None;
+        let mut download_done = false;
+        if let Some(ref rx) = self.update_download_rx {
+            while let Ok(ev) = rx.try_recv() {
+                match ev {
+                    UpdateDownloadEvent::Progress { downloaded, total } => {
+                        self.update_download_state =
+                            UpdateDownloadState::Downloading { downloaded, total };
+                    }
+                    UpdateDownloadEvent::Verifying => {
+                        self.update_download_state = UpdateDownloadState::Verifying;
+                    }
+                    UpdateDownloadEvent::Ready {
+                        installer_path,
+                        verified_sha256,
+                        is_setup_installer,
+                    } => {
+                        download_done = true;
+                        let tunnel_active = {
+                            let s = self.manager.state();
+                            s.is_connected() || s.is_busy()
+                        };
+                        if self.update_auto_install && !tunnel_active {
+                            ready_to_auto_install =
+                                Some((installer_path.clone(), is_setup_installer));
+                        } else {
+                            download_notice = Some((
+                                "Update downloaded and ready to install.".to_string(),
+                                false,
+                            ));
+                        }
+                        self.update_download_state = UpdateDownloadState::Ready {
+                            installer_path,
+                            verified_sha256,
+                            is_setup_installer,
+                        };
+                    }
+                    UpdateDownloadEvent::Error(err) => {
+                        download_done = true;
+                        self.update_download_state = UpdateDownloadState::Error(err.clone());
+                        download_notice = Some((err, true));
+                    }
+                }
+            }
+        }
+        if download_done {
+            self.update_download_rx = None;
+            self.update_auto_install = false;
+        }
+        if let Some((msg, is_err)) = download_notice {
+            self.notify(msg, is_err);
+        }
+        if let Some((path, is_setup)) = ready_to_auto_install {
+            self.apply_downloaded_update(ctx, &path, is_setup);
+        }
+
         if self.last_telemetry_poll.elapsed() >= Duration::from_secs(1) {
             self.telemetry = self.manager.sample_telemetry();
             self.last_telemetry_poll = Instant::now();
@@ -340,9 +453,12 @@ impl eframe::App for KrakenApp {
                 .as_ref()
                 .is_some_and(TrayController::is_quit_requested);
 
-        if ctx.input(|i| i.viewport().close_requested())
-            && !quit_now
-            && self.settings.minimize_to_tray_on_close
+        if quit_now {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+
+        if ctx.input(|i| i.viewport().close_requested()) && self.settings.minimize_to_tray_on_close
         {
             if let Some(ref tray) = self.tray {
                 tray.capture_window_handle();
@@ -356,7 +472,7 @@ impl eframe::App for KrakenApp {
             tray.capture_window_handle();
         }
 
-        self.sync_background_events();
+        self.sync_background_events(ctx);
         let state = self.manager.state();
 
         if let Some(ref tray) = self.tray {
@@ -381,7 +497,9 @@ impl eframe::App for KrakenApp {
             }
         }
 
-        let refresh = if state.is_busy()
+        let refresh = if self.update_download_rx.is_some() {
+            Duration::from_millis(100)
+        } else if state.is_busy()
             || self.openconnect_test_rx.is_some()
             || self.update_check_rx.is_some()
         {
