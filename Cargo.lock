@@ -1757,6 +1757,7 @@ dependencies = [
  "eframe",
  "egui",
  "image",
+ "raw-window-handle",
  "regex",
  "rfd",
  "serde",

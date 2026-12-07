@@ -15,7 +15,12 @@ pub struct TrayController {
 }
 
 impl TrayController {
-    pub fn new(ctx: egui::Context, icon_png: &[u8], manager: VpnManager) -> Option<Self> {
+    pub fn new(
+        ctx: egui::Context,
+        icon_png: &[u8],
+        manager: VpnManager,
+        main_hwnd: isize,
+    ) -> Option<Self> {
         let icon = load_tray_icon(icon_png)?;
 
         let show_item = MenuItem::new("Show Kraken VPN", true, None);
@@ -36,10 +41,19 @@ impl TrayController {
             .with_menu(Box::new(menu))
             .with_tooltip("Kraken VPN")
             .with_icon(icon)
+            // Left click restores the window; the menu stays on right click.
+            // (With the default `true`, the modal popup menu opens on
+            // left-button-down and swallows the Click/Up event.)
+            .with_menu_on_left_click(false)
             .build()
             .ok()?;
 
-        let hwnd = Arc::new(AtomicIsize::new(find_own_main_window()));
+        let initial_hwnd = if main_hwnd != 0 {
+            main_hwnd
+        } else {
+            find_own_main_window()
+        };
+        let hwnd = Arc::new(AtomicIsize::new(initial_hwnd));
         let quit_requested = Arc::new(AtomicBool::new(false));
 
         let hwnd_click = hwnd.clone();

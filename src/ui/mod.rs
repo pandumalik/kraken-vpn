@@ -105,7 +105,12 @@ impl KrakenApp {
         let openconnect_check = Some(check_binary(&settings.openconnect_path));
 
         let manager = VpnManager::new(temp_dir);
-        let tray = TrayController::new(cc.egui_ctx.clone(), icon_png, manager.clone());
+        let tray = TrayController::new(
+            cc.egui_ctx.clone(),
+            icon_png,
+            manager.clone(),
+            native_window_handle(cc),
+        );
         manager.push_system_log(
             LogLevel::System,
             format!(
@@ -622,5 +627,16 @@ impl eframe::App for KrakenApp {
         for entry in self.manager.take_pending_history() {
             let _ = self.store.append_history(entry);
         }
+    }
+}
+
+/// Native top-level window handle (HWND on Windows) of the main eframe window,
+/// or 0 when unavailable.
+fn native_window_handle(cc: &eframe::CreationContext<'_>) -> isize {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match cc.window_handle().map(|h| h.as_raw()) {
+        #[cfg(windows)]
+        Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
+        _ => 0,
     }
 }

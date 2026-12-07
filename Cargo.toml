@@ -28,6 +28,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 base64 = "0.22"
 regex = "1.11"
 tray-icon = "0.19"
+raw-window-handle = "0.6"
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 sha2 = "0.10"
 
