@@ -55,6 +55,14 @@ pub fn is_elevated() -> bool {
 }
 
 pub fn relaunch_as_admin() -> Result<(), String> {
+    let exe = std::env::current_exe()
+        .map_err(|e| format!("Could not resolve current executable: {e}"))?;
+    run_elevated(&exe, None)
+}
+
+/// Launches `file` through the UAC "runas" verb, optionally with a raw
+/// Windows command-line parameter string.
+pub fn run_elevated(file: &Path, params: Option<&str>) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
@@ -62,21 +70,21 @@ pub fn relaunch_as_admin() -> Result<(), String> {
         use windows_sys::Win32::UI::Shell::ShellExecuteW;
         use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
-        let exe = std::env::current_exe()
-            .map_err(|e| format!("Could not resolve current executable: {e}"))?;
         let verb: Vec<u16> = "runas\0".encode_utf16().collect();
-        let file: Vec<u16> = exe
+        let file_w: Vec<u16> = file
             .as_os_str()
             .encode_wide()
             .chain(std::iter::once(0))
             .collect();
+        let params_w: Option<Vec<u16>> =
+            params.map(|p| p.encode_utf16().chain(std::iter::once(0)).collect());
 
         let result = unsafe {
             ShellExecuteW(
                 ptr::null_mut(),
                 verb.as_ptr(),
-                file.as_ptr(),
-                ptr::null(),
+                file_w.as_ptr(),
+                params_w.as_ref().map_or(ptr::null(), |p| p.as_ptr()),
                 ptr::null(),
                 SW_SHOWNORMAL,
             )
@@ -89,7 +97,8 @@ pub fn relaunch_as_admin() -> Result<(), String> {
 
     #[cfg(not(windows))]
     {
-        Err("Interactive UAC relaunch is only supported on Windows.".to_string())
+        let _ = (file, params);
+        Err("Interactive UAC elevation is only supported on Windows.".to_string())
     }
 }
 

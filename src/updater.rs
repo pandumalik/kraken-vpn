@@ -8,7 +8,17 @@ use std::time::Duration;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-use crate::platform::{configure_background_command, is_elevated};
+use crate::platform::{configure_background_command, is_elevated, run_elevated};
+
+/// Command-line switches passed to the Inno Setup installer for in-app updates.
+const SILENT_SETUP_ARGS: &[&str] = &[
+    "/SP-",
+    "/SILENT",
+    "/NORESTART",
+    "/CLOSEAPPLICATIONS",
+    "/FORCECLOSEAPPLICATIONS",
+    "/RELAUNCH=1",
+];
 
 pub const GITHUB_REPO: &str = "pandumalik/kraken-vpn";
 pub const LATEST_RELEASE_API: &str =
@@ -357,39 +367,16 @@ pub fn launch_downloaded_update(
     #[cfg(windows)]
     {
         if is_setup_installer {
+            // Inno Setup runs with a progress window only (/SILENT), closes the
+            // running app, and relaunches Kraken VPN from {app} when /RELAUNCH=1
+            // is passed (see installer/kraken-vpn.iss).
             if is_elevated() {
-                let installed_exe = PathBuf::from(r"C:\Program Files\Kraken VPN\kraken-vpn.exe");
-                let relaunch_target = if installed_exe.is_file() {
-                    installed_exe
-                } else {
-                    std::env::current_exe().unwrap_or(installed_exe)
-                };
-                let script = format!(
-                    "\"{}\" /SP- /SILENT /CLOSEAPPLICATIONS /NORESTART && if exist \"{}\" start \"\" \"{}\"",
-                    installer_path.display(),
-                    relaunch_target.display(),
-                    relaunch_target.display()
-                );
-                let mut cmd = Command::new("cmd.exe");
-                cmd.args(["/C", &script]);
-                configure_background_command(&mut cmd);
-                cmd.spawn()
+                Command::new(installer_path)
+                    .args(SILENT_SETUP_ARGS)
+                    .spawn()
                     .map_err(|e| format!("Failed to launch installer: {e}"))?;
             } else {
-                let mut cmd = Command::new("powershell.exe");
-                let escaped = installer_path.to_string_lossy().replace('\'', "''");
-                cmd.args([
-                    "-NoProfile",
-                    "-WindowStyle",
-                    "Hidden",
-                    "-Command",
-                    &format!(
-                        "Start-Process -FilePath '{}' -ArgumentList '/SP-','/SILENT','/CLOSEAPPLICATIONS','/NORESTART' -Verb RunAs",
-                        escaped
-                    ),
-                ]);
-                configure_background_command(&mut cmd);
-                cmd.spawn()
+                run_elevated(installer_path, Some(&SILENT_SETUP_ARGS.join(" ")))
                     .map_err(|e| format!("Failed to launch elevated installer: {e}"))?;
             }
             Ok(())
@@ -419,7 +406,13 @@ pub fn launch_downloaded_update(
 
     #[cfg(not(windows))]
     {
-        let _ = (installer_path, is_setup_installer, is_elevated());
+        let _ = (
+            installer_path,
+            is_setup_installer,
+            is_elevated(),
+            SILENT_SETUP_ARGS,
+            run_elevated,
+        );
         Err("In-app installer execution is only supported on Windows.".to_string())
     }
 }

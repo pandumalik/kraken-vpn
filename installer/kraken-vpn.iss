@@ -37,8 +37,9 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 UninstallDisplayIcon={app}\{#MyAppExeName}
-#if FileExists("kraken-vpn.ico")
-SetupIconFile=kraken-vpn.ico
+RestartApplications=no
+#if FileExists(AddBackslash(SourcePath) + "kraken-vpn.ico")
+SetupIconFile={#AddBackslash(SourcePath)}kraken-vpn.ico
 #endif
 
 [Languages]
@@ -64,6 +65,8 @@ Filename: "msiexec.exe"; Parameters: "/i ""{tmp}\openvpn-installer.msi"" /passiv
 Filename: "{tmp}\openconnect-gui-installer.exe"; StatusMsg: "Launching OpenConnect-GUI setup..."; Flags: waituntilterminated; Check: ShouldRunOpenConnectInstaller
 ; Launch Kraken VPN after setup completes
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+; Relaunch Kraken VPN after an in-app (silent) update started with /RELAUNCH=1
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait; Check: ShouldRelaunchAfterUpdate
 
 [Code]
 var
@@ -147,6 +150,10 @@ var
   WantOpenVpn, WantOpenConnect: Boolean;
 begin
   Result := True;
+  // Silent in-app updates must never download or launch the interactive
+  // dependency installers (NextButtonClick is also called in silent mode).
+  if WizardSilent then
+    Exit;
   if CurPageID = wpReady then
   begin
     WantOpenVpn := (not HasOpenVpn) and DepsPage.Values[0];
@@ -198,4 +205,9 @@ end;
 function ShouldRunOpenConnectInstaller: Boolean;
 begin
   Result := OpenConnectDownloaded and FileExists(ExpandConstant('{tmp}\openconnect-gui-installer.exe'));
+end;
+
+function ShouldRelaunchAfterUpdate: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1');
 end;
