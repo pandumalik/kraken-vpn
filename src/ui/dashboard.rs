@@ -151,9 +151,11 @@ fn render_active_tunnel_card(
                     if destructive_button(ui, p, "Disconnect").clicked() {
                         disconnect_now = true;
                     }
-                } else if let Some(first) = app.profiles.first() {
-                    if primary_button(ui, p, "Quick connect").clicked() {
-                        quick_connect = Some(first.clone());
+                } else if let Some(target) = quick_connect_target(app) {
+                    let resp = primary_button(ui, p, "Quick connect")
+                        .on_hover_text(format!("Connect to {}", target.name));
+                    if resp.clicked() {
+                        quick_connect = Some(target.clone());
                     }
                 }
                 if matches!(state, TunnelState::Error { .. })
@@ -221,6 +223,15 @@ fn render_active_tunnel_card(
             app.notify(e, true);
         }
     }
+}
+
+/// The last profile that successfully connected, falling back to the first saved
+/// profile when there is no record yet (or that profile has since been deleted).
+fn quick_connect_target(app: &KrakenApp) -> Option<&VpnProfile> {
+    app.settings
+        .last_connected_profile_id
+        .and_then(|id| app.profiles.iter().find(|prof| prof.id == id))
+        .or_else(|| app.profiles.first())
 }
 
 fn hero_stat(ui: &mut egui::Ui, p: &Palette, label: &str, value: &str, sub: Option<&str>) {

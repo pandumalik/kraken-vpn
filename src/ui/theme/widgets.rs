@@ -217,14 +217,20 @@ pub fn page_container(ui: &mut Ui, max_width: f32, add_contents: impl FnOnce(&mu
     let avail = (ui.available_width() - 6.0).max(260.0);
     let target_w = avail.min(max_width).max(260.0);
     let side_pad = ((avail - target_w) * 0.5).max(0.0);
-    ui.horizontal(|ui| {
-        if side_pad > 0.5 {
-            ui.add_space(side_pad);
-        }
-        ui.vertical(|ui| {
-            ui.set_min_width(target_w);
-            ui.set_max_width(target_w);
-            add_contents(ui);
-        });
-    });
+    // Not `ui.horizontal`: that caps the child's height to one row, so pages that
+    // want to fill the window (e.g. the Logs terminal) would see no available height.
+    ui.allocate_ui_with_layout(
+        ui.available_size(),
+        egui::Layout::left_to_right(egui::Align::Min),
+        |ui| {
+            if side_pad > 0.5 {
+                ui.add_space(side_pad);
+            }
+            ui.vertical(|ui| {
+                ui.set_min_width(target_w);
+                ui.set_max_width(target_w);
+                add_contents(ui);
+            });
+        },
+    );
 }

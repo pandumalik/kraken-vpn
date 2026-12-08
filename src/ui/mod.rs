@@ -310,6 +310,16 @@ impl KrakenApp {
     }
 
     fn sync_background_events(&mut self, ctx: &egui::Context) {
+        if let crate::vpn::state::TunnelState::Connected { profile_id, .. } = self.manager.state() {
+            if self.settings.last_connected_profile_id != Some(profile_id) {
+                self.settings.last_connected_profile_id = Some(profile_id);
+                if let Err(e) = self.store.save_settings(&self.settings) {
+                    self.manager
+                        .push_system_log(LogLevel::Warn, format!("Settings save error: {e}"));
+                }
+            }
+        }
+
         let new_history = self.manager.take_pending_history();
         for entry in new_history {
             match self.store.append_history(entry) {

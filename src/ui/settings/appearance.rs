@@ -113,9 +113,9 @@ fn render_color_palette_row(
                             app.notify("Colors restored to original Forest Sage palette.", false);
                         }
                         let toggle_lbl = if app.custom_colors_expanded {
-                            format!("Customize ({mode_label}) ▾")
+                            format!("Customize ({mode_label}) -")
                         } else {
-                            format!("Customize ({mode_label}) ▸")
+                            format!("Customize ({mode_label}) +")
                         };
                         if row_secondary_button(ui, p, &toggle_lbl).clicked() {
                             app.custom_colors_expanded = !app.custom_colors_expanded;
@@ -257,7 +257,11 @@ fn render_reset_row(app: &mut KrakenApp, ui: &mut egui::Ui, p: &Palette, changed
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if destructive_button(ui, p, "Reset settings").clicked() {
-                        app.settings = AppSettings::default();
+                        let last_connected = app.settings.last_connected_profile_id;
+                        app.settings = AppSettings {
+                            last_connected_profile_id: last_connected,
+                            ..AppSettings::default()
+                        };
                         app.openvpn_check = Some(check_binary(&app.settings.openvpn_path));
                         app.openconnect_check = Some(check_binary(&app.settings.openconnect_path));
                         *changed = true;
@@ -337,46 +341,62 @@ fn compact_color_chip(
     let hex = format!("#{:02X}{:02X}{:02X}", rgb_val[0], rgb_val[1], rgb_val[2]);
     let modified = *rgb_val != original;
 
-    egui::Frame::none()
-        .fill(p.surface_lowest)
-        .rounding(Rounding::same(6.0))
-        .stroke(Stroke::new(
-            1.0_f32,
-            if modified {
-                p.primary
-            } else {
-                p.outline_variant
-            },
-        ))
-        .inner_margin(Margin::symmetric(7.0, 4.0))
-        .show(ui, |ui| {
-            ui.spacing_mut().interact_size = Vec2::new(22.0, 18.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                if ui
-                    .color_edit_button_srgb(rgb_val)
-                    .on_hover_text(format!("{label} ({hex})"))
-                    .changed()
-                {
-                    edited = true;
-                }
-                ui.label(semibold(label, 11.5, p.on_surface))
-                    .on_hover_text(&hex);
+    // Pre-measure the chip so `horizontal_wrapped` can wrap it to the next line;
+    // a bare Frame has no known size up front and would overflow the card instead.
+    let label_w = ui
+        .painter()
+        .layout_no_wrap(
+            label.to_string(),
+            egui::FontId::new(11.5, egui::FontFamily::Name("semibold".into())),
+            p.on_surface,
+        )
+        .size()
+        .x;
+    let reset_w = if modified { 6.0 + 20.0 } else { 0.0 };
+    let chip_w = (7.0 * 2.0 + 22.0 + 6.0 + label_w + reset_w).ceil();
+
+    ui.allocate_ui(Vec2::new(chip_w, 26.0), |ui| {
+        egui::Frame::none()
+            .fill(p.surface_lowest)
+            .rounding(Rounding::same(6.0))
+            .stroke(Stroke::new(
+                1.0_f32,
                 if modified {
-                    let reset_btn = egui::Button::new(
-                        RichText::new("↺").size(11.5).color(p.on_surface_variant),
-                    )
-                    .frame(false);
+                    p.primary
+                } else {
+                    p.outline_variant
+                },
+            ))
+            .inner_margin(Margin::symmetric(7.0, 4.0))
+            .show(ui, |ui| {
+                ui.spacing_mut().interact_size = Vec2::new(22.0, 18.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
                     if ui
-                        .add(reset_btn)
-                        .on_hover_text("Reset this color to preset")
-                        .clicked()
+                        .color_edit_button_srgb(rgb_val)
+                        .on_hover_text(format!("{label} ({hex})"))
+                        .changed()
                     {
-                        *rgb_val = original;
                         edited = true;
                     }
-                }
+                    ui.label(semibold(label, 11.5, p.on_surface))
+                        .on_hover_text(&hex);
+                    if modified {
+                        let reset_btn = egui::Button::new(
+                            RichText::new("↺").size(11.5).color(p.on_surface_variant),
+                        )
+                        .frame(false);
+                        if ui
+                            .add(reset_btn)
+                            .on_hover_text("Reset this color to preset")
+                            .clicked()
+                        {
+                            *rgb_val = original;
+                            edited = true;
+                        }
+                    }
+                });
             });
-        });
+    });
     edited
 }

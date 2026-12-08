@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum SwitchPolicy {
@@ -88,6 +89,10 @@ pub struct AppSettings {
 
     #[serde(default = "default_true")]
     pub minimize_to_tray_on_close: bool,
+
+    /// Profile that most recently reached the Connected state; used by Quick connect.
+    #[serde(default)]
+    pub last_connected_profile_id: Option<Uuid>,
 }
 
 fn default_true() -> bool {
@@ -132,6 +137,7 @@ impl Default for AppSettings {
             switch_policy: SwitchPolicy::AutoSwitch,
             auto_trust_server_cert: false,
             minimize_to_tray_on_close: true,
+            last_connected_profile_id: None,
         }
     }
 }
