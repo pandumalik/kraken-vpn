@@ -2,8 +2,8 @@ use eframe::egui::{self, Align2, Margin, Order, RichText, Rounding, Sense, Strok
 
 use crate::ui::state::ProfileFormState;
 use crate::ui::theme::{
-    destructive_button, modal_card_frame, primary_button, responsive_modal_size, secondary_button,
-    semibold, Palette,
+    destructive_button, modal_card_frame, pill_badge, primary_button, responsive_modal_size,
+    secondary_button, semibold, styled_text_edit, Palette,
 };
 use crate::ui::KrakenApp;
 
@@ -24,10 +24,16 @@ impl KrakenApp {
             return;
         };
         let p = self.palette();
+        let is_changed = prompt.previous_fingerprint.is_some();
         let screen = ctx.screen_rect();
-        let size = responsive_modal_size(screen, 480.0, 340.0);
+        let size = responsive_modal_size(screen, 500.0, if is_changed { 420.0 } else { 340.0 });
 
         paint_backdrop(ctx, &p, "cert_pin_backdrop");
+
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.manager.dismiss_cert_prompt();
+            return;
+        }
 
         egui::Area::new(egui::Id::new("cert_pin_modal"))
             .order(Order::Foreground)
@@ -35,24 +41,82 @@ impl KrakenApp {
             .show(ctx, |ui| {
                 modal_card_frame(&p, Margin::same(22.0)).show(ui, |ui| {
                     ui.set_width(size.x - 44.0);
-                    ui.label(semibold("Verify server certificate", 17.0, p.on_surface));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(semibold(
+                            if is_changed {
+                                "Server certificate changed"
+                            } else {
+                                "Verify server certificate"
+                            },
+                            17.0,
+                            p.on_surface,
+                        ));
+                        if is_changed {
+                            pill_badge(
+                                ui,
+                                p.warning_container,
+                                p.on_warning_container,
+                                Some(p.warning),
+                                "Re-authentication required",
+                            );
+                        }
+                    });
                     ui.add_space(6.0);
                     ui.add(
                         egui::Label::new(
-                            RichText::new(format!(
-                                "OpenConnect could not verify the TLS certificate for '{}' ({}).",
-                                prompt.profile_name, prompt.server
-                            ))
+                            RichText::new(if is_changed {
+                                format!(
+                                    "The TLS certificate presented by '{}' ({}) does not match the previously pinned fingerprint.",
+                                    prompt.profile_name, prompt.server
+                                )
+                            } else {
+                                format!(
+                                    "OpenConnect could not verify the TLS certificate for '{}' ({}).",
+                                    prompt.profile_name, prompt.server
+                                )
+                            })
                             .size(13.0)
                             .color(p.on_surface_variant),
                         )
                         .wrap(),
                     );
+
+                    if let Some(ref prev) = prompt.previous_fingerprint {
+                        ui.add_space(10.0);
+                        ui.label(
+                            RichText::new("Previous pinned certificate")
+                                .size(12.0)
+                                .color(p.outline),
+                        );
+                        ui.add_space(3.0);
+                        egui::Frame::none()
+                            .fill(p.surface_low)
+                            .rounding(Rounding::same(8.0))
+                            .stroke(Stroke::new(1.0_f32, p.outline_variant))
+                            .inner_margin(Margin::same(9.0))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(prev)
+                                            .monospace()
+                                            .size(11.5)
+                                            .color(p.outline),
+                                    )
+                                    .wrap(),
+                                );
+                            });
+                    }
+
                     ui.add_space(12.0);
                     ui.label(
-                        RichText::new("SHA-256 certificate pin")
-                            .size(12.0)
-                            .color(p.on_surface_variant),
+                        RichText::new(if is_changed {
+                            "New SHA-256 certificate pin"
+                        } else {
+                            "SHA-256 certificate pin"
+                        })
+                        .size(12.0)
+                        .color(p.on_surface_variant),
                     );
                     ui.add_space(4.0);
                     egui::Frame::none()
@@ -85,7 +149,12 @@ impl KrakenApp {
                     );
                     ui.add_space(16.0);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if primary_button(ui, &p, "Trust, pin & reconnect").clicked() {
+                        let action_label = if is_changed {
+                            "Update pin & reconnect"
+                        } else {
+                            "Trust, pin & reconnect"
+                        };
+                        if primary_button(ui, &p, action_label).clicked() {
                             if let Some(prof) =
                                 self.profiles.iter_mut().find(|x| x.id == prompt.profile_id)
                             {
@@ -109,6 +178,133 @@ impl KrakenApp {
                     });
                 });
             });
+    }
+
+    pub(super) fn render_totp_modal(&mut self, ctx: &egui::Context) {
+        let Some(prompt) = self.manager.pending_totp_prompt() else {
+            if self.totp_focus_session.is_some() {
+                self.totp_focus_session = None;
+                self.totp_input.clear();
+            }
+            return;
+        };
+
+        let is_new_prompt = self.totp_focus_session != Some(prompt.session_id);
+        if is_new_prompt {
+            self.totp_input.clear();
+            self.totp_focus_session = Some(prompt.session_id);
+            if let Some(ref tray) = self.tray {
+                tray.restore_main_window(ctx);
+            }
+        }
+
+        let p = self.palette();
+        let size = responsive_modal_size(ctx.screen_rect(), 440.0, 280.0);
+        paint_backdrop(ctx, &p, "totp_prompt_backdrop");
+
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.totp_input.clear();
+            self.totp_focus_session = None;
+            self.manager.cancel_totp_prompt();
+            return;
+        }
+
+        let mut submit_now = false;
+        let mut cancel_now = false;
+
+        egui::Area::new(egui::Id::new("totp_prompt_modal"))
+            .order(Order::Foreground)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                modal_card_frame(&p, Margin::same(22.0)).show(ui, |ui| {
+                    let inner_w = size.x - 44.0;
+                    ui.set_width(inner_w);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(semibold("Two-factor authentication", 17.0, p.on_surface));
+                        pill_badge(
+                            ui,
+                            p.warning_container,
+                            p.on_warning_container,
+                            Some(p.warning),
+                            "TOTP / 2FA",
+                        );
+                    });
+                    ui.add_space(6.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(format!(
+                                "'{}' ({}) requires a verification code.",
+                                prompt.profile_name, prompt.server
+                            ))
+                            .size(13.0)
+                            .color(p.on_surface_variant),
+                        )
+                        .wrap(),
+                    );
+                    ui.add_space(10.0);
+                    egui::Frame::none()
+                        .fill(p.surface_low)
+                        .rounding(Rounding::same(8.0))
+                        .stroke(Stroke::new(1.0_f32, p.outline_variant))
+                        .inner_margin(Margin::same(10.0))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&prompt.prompt_text)
+                                        .monospace()
+                                        .size(12.0)
+                                        .color(p.on_surface),
+                                )
+                                .wrap(),
+                            );
+                        });
+                    ui.add_space(12.0);
+                    ui.label(
+                        RichText::new("Verification code (TOTP / Token / SMS)")
+                            .size(12.0)
+                            .color(p.on_surface_variant),
+                    );
+                    ui.add_space(4.0);
+                    let resp = ui.add(
+                        styled_text_edit(&mut self.totp_input, inner_w)
+                            .hint_text("Enter 6-digit code...")
+                            .font(egui::TextStyle::Monospace),
+                    );
+                    if is_new_prompt {
+                        resp.request_focus();
+                    }
+                    if resp.lost_focus() && ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        submit_now = true;
+                    }
+                    ui.add_space(16.0);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if primary_button(ui, &p, "Verify & connect").clicked() {
+                            submit_now = true;
+                        }
+                        if secondary_button(ui, &p, "Cancel").clicked() {
+                            cancel_now = true;
+                        }
+                    });
+                });
+            });
+
+        if cancel_now {
+            self.totp_input.clear();
+            self.totp_focus_session = None;
+            self.manager.cancel_totp_prompt();
+        } else if submit_now {
+            let code = self.totp_input.trim().to_string();
+            if code.is_empty() {
+                self.notify("Please enter your 2FA / TOTP code.", true);
+            } else {
+                self.totp_input.clear();
+                self.totp_focus_session = None;
+                if let Err(e) = self.manager.submit_totp_code(&code) {
+                    self.notify(e, true);
+                }
+            }
+        }
     }
 
     pub(super) fn render_delete_confirm_modal(&mut self, ctx: &egui::Context) {

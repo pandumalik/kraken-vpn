@@ -46,6 +46,7 @@ impl VpnManager {
                     return;
                 }
                 let active = g.active.take().unwrap();
+                g.pending_totp_prompt = None;
                 let ended_at = Utc::now();
                 let was_connected = active.connected_at.is_some();
                 let duration_secs = active

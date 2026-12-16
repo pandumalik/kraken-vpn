@@ -135,6 +135,10 @@ impl TrayController {
     pub fn set_tooltip(&self, tooltip: &str) {
         let _ = self._tray.set_tooltip(Some(tooltip));
     }
+
+    pub fn restore_main_window(&self, ctx: &egui::Context) {
+        show_main_window(&self.hwnd, ctx);
+    }
 }
 
 fn show_main_window(hwnd: &Arc<AtomicIsize>, ctx: &egui::Context) {

@@ -50,4 +50,14 @@ pub struct CertPinPrompt {
     pub profile_name: String,
     pub server: String,
     pub fingerprint: String,
+    pub previous_fingerprint: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TotpPrompt {
+    pub session_id: Uuid,
+    pub profile_id: Uuid,
+    pub profile_name: String,
+    pub server: String,
+    pub prompt_text: String,
 }

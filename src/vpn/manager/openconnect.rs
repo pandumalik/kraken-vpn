@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use chrono::Utc;
 use uuid::Uuid;
 
-use crate::models::{AppSettings, CertPinPrompt, LogLevel, VpnProfile, VpnProtocol};
+use crate::models::{AppSettings, CertPinPrompt, LogLevel, TotpPrompt, VpnProfile, VpnProtocol};
 use crate::platform::{configure_background_command, resolve_binary, terminate_child_tree};
 use crate::vpn::manager::{ActiveTunnel, ManagerInner, SessionErrorCapture, VpnManager};
 use crate::vpn::openconnect::{
@@ -70,11 +70,14 @@ impl VpnManager {
         }
 
         let mut password_sent_upfront = false;
-        if let Some(mut stdin_writer) = child.stdin.take() {
-            if !profile.password.is_empty() {
-                let _ = writeln!(stdin_writer, "{}", profile.password);
-                let _ = stdin_writer.flush();
-                password_sent_upfront = true;
+        let stdin_arc = Arc::new(Mutex::new(child.stdin.take()));
+        if !profile.password.is_empty() {
+            if let Ok(mut lock) = stdin_arc.lock() {
+                if let Some(writer) = lock.as_mut() {
+                    let _ = writeln!(writer, "{}", profile.password);
+                    let _ = writer.flush();
+                    password_sent_upfront = true;
+                }
             }
         }
         let stdout = child.stdout.take();
@@ -92,6 +95,7 @@ impl VpnManager {
         {
             let mut guard = self.inner.lock().unwrap();
             guard.pending_cert_prompt = None;
+            guard.pending_totp_prompt = None;
             guard.telemetry.reset_session(iface_pref);
             guard.state = TunnelState::Connecting {
                 profile_id: profile.id,
@@ -122,6 +126,7 @@ impl VpnManager {
                 started_at,
                 connected_at: None,
                 child: child_arc.clone(),
+                stdin: Some(stdin_arc),
                 stop_flag: stop_flag.clone(),
                 _temp_files: Vec::new(),
             });
@@ -205,6 +210,9 @@ impl VpnManager {
                     let events = parse_openconnect_output(&rem);
                     if events.contains(&OpenConnectEvent::PasswordPrompt)
                         || events.contains(&OpenConnectEvent::CertPrompt)
+                        || events
+                            .iter()
+                            .any(|e| matches!(e, OpenConnectEvent::TotpPrompt(_)))
                     {
                         handle_openconnect_chunk(
                             &inner,
@@ -221,39 +229,97 @@ impl VpnManager {
 
                 if let Some(ref pin) = detected_pin {
                     let already_pinned = active_pin.as_deref() == Some(pin.as_str());
-                    if !already_pinned && !settings_clone.auto_trust_server_cert {
-                        let mut g = inner.lock().unwrap();
-                        if g.active
-                            .as_ref()
-                            .is_some_and(|a| a.session_id == session_id)
-                            && g.pending_cert_prompt.is_none()
-                        {
-                            g.pending_cert_prompt = Some(CertPinPrompt {
-                                profile_id: profile_clone.id,
-                                profile_name: profile_clone.name.clone(),
-                                server: endpoint.clone(),
-                                fingerprint: pin.clone(),
-                            });
-                            g.push_log(
-                                LogLevel::Warn,
-                                "OpenConnect",
-                                format!(
-                                    "Unverified server certificate detected ({pin}). Approve in dialog to pin and connect."
-                                ),
-                            );
-                            g.state = TunnelState::Error {
-                                profile_id: profile_clone.id,
-                                profile_name: profile_clone.name.clone(),
-                                message: format!("Server certificate requires approval ({pin})."),
+                    if !already_pinned {
+                        if !settings_clone.auto_trust_server_cert {
+                            let mut g = inner.lock().unwrap();
+                            if g.active
+                                .as_ref()
+                                .is_some_and(|a| a.session_id == session_id)
+                                && g.pending_cert_prompt.is_none()
+                            {
+                                let changed = active_pin.is_some();
+                                g.pending_cert_prompt = Some(CertPinPrompt {
+                                    profile_id: profile_clone.id,
+                                    profile_name: profile_clone.name.clone(),
+                                    server: endpoint.clone(),
+                                    fingerprint: pin.clone(),
+                                    previous_fingerprint: active_pin.clone(),
+                                });
+                                g.push_log(
+                                    LogLevel::Warn,
+                                    "OpenConnect",
+                                    if changed {
+                                        format!(
+                                            "Server certificate changed ({pin}). Approve in dialog to update pin and reconnect."
+                                        )
+                                    } else {
+                                        format!(
+                                            "Unverified server certificate detected ({pin}). Approve in dialog to pin and connect."
+                                        )
+                                    },
+                                );
+                                g.state = TunnelState::Error {
+                                    profile_id: profile_clone.id,
+                                    profile_name: profile_clone.name.clone(),
+                                    message: if changed {
+                                        format!("Server certificate changed — approval required ({pin}).")
+                                    } else {
+                                        format!("Server certificate requires approval ({pin}).")
+                                    },
+                                };
+                                stop_reader.store(true, Ordering::SeqCst);
+                                g.active = None;
+                                g.pending_totp_prompt = None;
+                            }
+                            drop(g);
+                            if let Ok(mut ch) = child_for_cert.lock() {
+                                terminate_child_tree(&mut ch);
+                            }
+                            return;
+                        } else if !already_retried_cert {
+                            let should_retry = {
+                                let mut g = inner.lock().unwrap();
+                                if g.active
+                                    .as_ref()
+                                    .is_some_and(|a| a.session_id == session_id)
+                                {
+                                    stop_reader.store(true, Ordering::SeqCst);
+                                    g.active = None;
+                                    g.pending_totp_prompt = None;
+                                    g.state = TunnelState::Disconnected;
+                                    g.auto_pinned_certs.push((profile_clone.id, pin.clone()));
+                                    g.push_log(
+                                        LogLevel::System,
+                                        "OpenConnect",
+                                        format!(
+                                            "Auto-pinning certificate {pin} and retrying connection..."
+                                        ),
+                                    );
+                                    true
+                                } else {
+                                    false
+                                }
                             };
-                            stop_reader.store(true, Ordering::SeqCst);
-                            g.active = None;
+                            if let Ok(mut ch) = child_for_cert.lock() {
+                                terminate_child_tree(&mut ch);
+                            }
+                            if should_retry {
+                                let temp_mgr = VpnManager {
+                                    inner: inner.clone(),
+                                    job_guard: job_guard.clone(),
+                                    runtime_temp_dir: temp_dir.clone(),
+                                };
+                                let mut updated = profile_clone.clone();
+                                updated.servercert = Some(pin.clone());
+                                let _ = temp_mgr.connect_internal(
+                                    updated,
+                                    &settings_clone,
+                                    Some(pin.clone()),
+                                    true,
+                                );
+                            }
+                            return;
                         }
-                        drop(g);
-                        if let Ok(mut ch) = child_for_cert.lock() {
-                            terminate_child_tree(&mut ch);
-                        }
-                        return;
                     }
                 }
             }
@@ -269,46 +335,6 @@ impl VpnManager {
                     &mut detected_pin,
                     &capture_for_oc,
                 );
-            }
-
-            if let Some(pin) = detected_pin {
-                let already_pinned = active_pin.as_deref() == Some(pin.as_str());
-                let connected = inner.lock().unwrap().state.is_connected();
-                if !connected
-                    && !already_pinned
-                    && !already_retried_cert
-                    && settings_clone.auto_trust_server_cert
-                    && !stop_reader.load(Ordering::SeqCst)
-                {
-                    {
-                        let mut g = inner.lock().unwrap();
-                        if g.active
-                            .as_ref()
-                            .is_some_and(|a| a.session_id == session_id)
-                        {
-                            g.active = None;
-                            g.state = TunnelState::Disconnected;
-                            g.auto_pinned_certs.push((profile_clone.id, pin.clone()));
-                            g.push_log(
-                                LogLevel::System,
-                                "OpenConnect",
-                                format!(
-                                    "Auto-pinning certificate {pin} and retrying connection..."
-                                ),
-                            );
-                        } else {
-                            return;
-                        }
-                    }
-                    let temp_mgr = VpnManager {
-                        inner: inner.clone(),
-                        job_guard: job_guard.clone(),
-                        runtime_temp_dir: temp_dir.clone(),
-                    };
-                    let mut updated = profile_clone.clone();
-                    updated.servercert = Some(pin.clone());
-                    let _ = temp_mgr.connect_internal(updated, &settings_clone, Some(pin), true);
-                }
             }
         }));
 
@@ -365,6 +391,7 @@ fn handle_openconnect_chunk(
                     if let Some(ref mut a) = g.active {
                         a.connected_at = Some(now);
                     }
+                    g.pending_totp_prompt = None;
                     g.state = TunnelState::Connected {
                         profile_id: profile.id,
                         profile_name: profile.name.clone(),
@@ -377,6 +404,23 @@ fn handle_openconnect_chunk(
                         LogLevel::System,
                         "OpenConnect",
                         format!("Connected to '{}'.", profile.name),
+                    );
+                    logged = true;
+                }
+            }
+            OpenConnectEvent::TotpPrompt(prompt_text) => {
+                if still_active {
+                    g.pending_totp_prompt = Some(TotpPrompt {
+                        session_id,
+                        profile_id: profile.id,
+                        profile_name: profile.name.clone(),
+                        server: endpoint.to_string(),
+                        prompt_text: prompt_text.clone(),
+                    });
+                    g.push_log(
+                        LogLevel::System,
+                        "OpenConnect",
+                        format!("2FA / TOTP prompt: {prompt_text}"),
                     );
                     logged = true;
                 }

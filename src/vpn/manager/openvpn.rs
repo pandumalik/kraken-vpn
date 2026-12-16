@@ -94,6 +94,7 @@ impl VpnManager {
                 started_at,
                 connected_at: None,
                 child: child_arc.clone(),
+                stdin: None,
                 stop_flag: stop_flag.clone(),
                 _temp_files: prepared._temp_files,
             });

@@ -15,6 +15,7 @@ pub enum OpenConnectEvent {
     CertPin(String),
     CertPrompt,
     PasswordPrompt,
+    TotpPrompt(String),
     AuthFailed(String),
     Error(String),
     Log,
@@ -120,7 +121,6 @@ pub fn build_openconnect_args(
         format!("--protocol={}", profile.openconnect_protocol.cli_flag()),
         target,
         "--no-dtls".to_string(),
-        "--non-inter".to_string(),
     ];
 
     if matches!(
@@ -203,7 +203,50 @@ fn is_cert_prompt_lower(lower: &str) -> bool {
 }
 
 fn is_password_prompt_lower(lower: &str) -> bool {
-    lower.contains("password:") || lower.contains("enter password")
+    (lower.contains("password:") || lower.contains("enter password"))
+        && !is_totp_prompt_lower(lower)
+}
+
+fn is_totp_prompt_lower(lower: &str) -> bool {
+    if is_cert_prompt_lower(lower)
+        || is_connected_indicator_lower(lower)
+        || lower.contains("failed")
+        || lower.contains("error")
+        || lower.contains("session authentication will expire")
+        || lower.contains("got http response")
+    {
+        return false;
+    }
+
+    let direct_needles = [
+        "fortitoken",
+        "token code",
+        "enter token",
+        "enter your token",
+        "token:",
+        "totp",
+        "otp:",
+        "one-time",
+        "one time",
+        "passcode",
+        "verification code",
+        "security code",
+        "auth code",
+        "authentication code",
+        "sms code",
+        "email code",
+        "enter code",
+        "enter the code",
+        "enter your code",
+        "code:",
+        "2fa",
+        "two-factor",
+        "second password",
+        "challenge:",
+        "response:",
+        "answer:",
+    ];
+    direct_needles.iter().any(|needle| lower.contains(needle))
 }
 
 fn is_connected_indicator_lower(lower: &str) -> bool {
@@ -233,6 +276,10 @@ pub fn is_password_prompt(text: &str) -> bool {
     is_password_prompt_lower(&text.to_ascii_lowercase())
 }
 
+pub fn is_totp_prompt(text: &str) -> bool {
+    is_totp_prompt_lower(&text.to_ascii_lowercase())
+}
+
 pub fn is_connected_indicator(text: &str) -> bool {
     is_connected_indicator_lower(&text.to_ascii_lowercase())
 }
@@ -254,6 +301,9 @@ pub fn parse_openconnect_output(text: &str) -> Vec<OpenConnectEvent> {
     }
     if is_cert_prompt_lower(&lower) {
         events.push(OpenConnectEvent::CertPrompt);
+    }
+    if is_totp_prompt_lower(&lower) {
+        events.push(OpenConnectEvent::TotpPrompt(trimmed.to_string()));
     }
     if is_password_prompt_lower(&lower) {
         events.push(OpenConnectEvent::PasswordPrompt);
@@ -381,6 +431,15 @@ pub fn test_openconnect_endpoint(
                             return OpenConnectTestResult {
                                 success: true,
                                 message: "OpenConnect tunnel handshake succeeded!".to_string(),
+                                detected_pin,
+                            };
+                        }
+                        OpenConnectEvent::TotpPrompt(_) => {
+                            terminate_child_tree(&mut child);
+                            return OpenConnectTestResult {
+                                success: true,
+                                message: "Server reachable (2FA / TOTP prompt received)."
+                                    .to_string(),
                                 detected_pin,
                             };
                         }
@@ -512,7 +571,7 @@ mod tests {
         let args = build_openconnect_args(&p, None, None).unwrap();
         assert_eq!(args[0], "--protocol=fortinet");
         assert_eq!(args[1], "vpn.corp.example:8443");
-        assert!(args.contains(&"--non-inter".to_string()));
+        assert!(!args.contains(&"--non-inter".to_string()));
         assert!(args.contains(&"--force-dpd=60".to_string()));
         assert!(args.contains(&"--passwd-on-stdin".to_string()));
         assert!(args.contains(&"--authgroup=engineering".to_string()));
@@ -525,7 +584,6 @@ mod tests {
 
         p.password.clear();
         let no_pw_args = build_openconnect_args(&p, None, None).unwrap();
-        assert!(no_pw_args.contains(&"--non-inter".to_string()));
         assert!(!no_pw_args.contains(&"--passwd-on-stdin".to_string()));
     }
 
@@ -568,6 +626,15 @@ mod tests {
             parse_openconnect_output("Connected as 10.200.0.5, using SSL")
                 .contains(&OpenConnectEvent::Connected)
         );
+        assert!(is_totp_prompt("Enter your FortiToken code:"));
+        assert!(is_totp_prompt("Verification code:"));
+        assert!(is_totp_prompt("One-time password (OTP):"));
+        assert!(is_totp_prompt("Passcode:"));
+        assert!(!is_totp_prompt("Password:"));
+        assert!(!is_totp_prompt("Connected as 10.200.0.5, using SSL"));
+        assert!(!is_totp_prompt(
+            "Server SSL certificate didn't match: pin-sha256:abc"
+        ));
     }
 
     #[test]

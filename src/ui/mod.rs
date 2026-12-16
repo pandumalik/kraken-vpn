@@ -70,6 +70,8 @@ pub struct KrakenApp {
     pub update_download_rx: Option<Receiver<UpdateDownloadEvent>>,
     pub update_download_state: UpdateDownloadState,
     pub update_auto_install: bool,
+    pub totp_input: String,
+    pub totp_focus_session: Option<Uuid>,
 }
 
 impl KrakenApp {
@@ -156,6 +158,8 @@ impl KrakenApp {
             update_download_rx: None,
             update_download_state: UpdateDownloadState::Idle,
             update_auto_install: false,
+            totp_input: String::new(),
+            totp_focus_session: None,
         };
         app.start_update_check(false);
         app
@@ -629,6 +633,7 @@ impl eframe::App for KrakenApp {
         }
         self.render_delete_confirm_modal(ctx);
         self.render_cert_pin_modal(ctx);
+        self.render_totp_modal(ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

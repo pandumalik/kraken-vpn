@@ -3,8 +3,9 @@ mod openconnect;
 mod openvpn;
 
 use std::collections::VecDeque;
+use std::io::Write;
 use std::path::PathBuf;
-use std::process::Child;
+use std::process::{Child, ChildStdin};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -13,7 +14,7 @@ use uuid::Uuid;
 
 use crate::models::{
     AppSettings, CertPinPrompt, ConnectionHistoryEntry, DiagnosticsLine, HistoryStatus, LogLevel,
-    VpnProfile, VpnProtocol,
+    TotpPrompt, VpnProfile, VpnProtocol,
 };
 use crate::platform::{is_elevated, terminate_child_tree, ChildJobGuard};
 use crate::telemetry::{TelemetrySnapshot, TelemetryTracker};
@@ -59,6 +60,7 @@ pub(super) struct ActiveTunnel {
     pub(super) started_at: DateTime<Utc>,
     pub(super) connected_at: Option<DateTime<Utc>>,
     pub(super) child: Arc<Mutex<Child>>,
+    pub(super) stdin: Option<Arc<Mutex<Option<ChildStdin>>>>,
     pub(super) stop_flag: Arc<AtomicBool>,
     pub(super) _temp_files: Vec<SecureTempFile>,
 }
@@ -69,6 +71,7 @@ pub(super) struct ManagerInner {
     pub(super) diagnostics: VecDeque<DiagnosticsLine>,
     pub(super) diagnostics_version: u64,
     pub(super) pending_cert_prompt: Option<CertPinPrompt>,
+    pub(super) pending_totp_prompt: Option<TotpPrompt>,
     pub(super) pending_history: Vec<ConnectionHistoryEntry>,
     pub(super) auto_pinned_certs: Vec<(Uuid, String)>,
     pub(super) telemetry: TelemetryTracker,
@@ -110,6 +113,7 @@ impl VpnManager {
                 diagnostics: VecDeque::with_capacity(MAX_DIAGNOSTICS_LINES),
                 diagnostics_version: 0,
                 pending_cert_prompt: None,
+                pending_totp_prompt: None,
                 pending_history: Vec::new(),
                 auto_pinned_certs: Vec::new(),
                 telemetry: TelemetryTracker::new(),
@@ -164,6 +168,46 @@ impl VpnManager {
 
     pub fn dismiss_cert_prompt(&self) {
         self.inner.lock().unwrap().pending_cert_prompt = None;
+    }
+
+    pub fn pending_totp_prompt(&self) -> Option<TotpPrompt> {
+        self.inner.lock().unwrap().pending_totp_prompt.clone()
+    }
+
+    pub fn submit_totp_code(&self, code: &str) -> Result<(), String> {
+        let trimmed = code.trim();
+        if trimmed.is_empty() {
+            return Err("Please enter the verification code.".to_string());
+        }
+        let stdin_arc = {
+            let mut guard = self.inner.lock().unwrap();
+            let prompt = guard.pending_totp_prompt.take();
+            let active_stdin = guard.active.as_ref().and_then(|a| a.stdin.clone());
+            if prompt.is_none() || active_stdin.is_none() {
+                return Err("No active 2FA/TOTP session waiting for a code.".to_string());
+            }
+            guard.push_log(
+                LogLevel::System,
+                "OpenConnect",
+                "Submitted 2FA / TOTP verification code.",
+            );
+            active_stdin.unwrap()
+        };
+
+        let mut lock = stdin_arc
+            .lock()
+            .map_err(|_| "Failed to access OpenConnect stdin.".to_string())?;
+        let Some(writer) = lock.as_mut() else {
+            return Err("OpenConnect stdin is already closed.".to_string());
+        };
+        writeln!(writer, "{trimmed}")
+            .and_then(|()| writer.flush())
+            .map_err(|e| format!("Failed to send TOTP code to OpenConnect: {e}"))
+    }
+
+    pub fn cancel_totp_prompt(&self) {
+        self.inner.lock().unwrap().pending_totp_prompt = None;
+        self.disconnect_sync("Cancelled 2FA / TOTP verification");
     }
 
     pub fn sample_telemetry(&self) -> TelemetrySnapshot {
@@ -261,6 +305,7 @@ impl VpnManager {
     pub fn disconnect_sync(&self, reason: &str) {
         let active_opt = {
             let mut guard = self.inner.lock().unwrap();
+            guard.pending_totp_prompt = None;
             let taken = guard.active.take();
             if let Some(ref a) = taken {
                 guard.state = TunnelState::Disconnecting {
