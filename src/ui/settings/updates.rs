@@ -1,7 +1,10 @@
 use eframe::egui::{self, Margin, RichText, Rounding, Stroke};
 
 use crate::telemetry::format_bytes;
-use crate::ui::theme::{pill_badge, primary_button, row_secondary_button, semibold, Palette};
+use crate::ui::theme::{
+    glass_button, pill_badge, primary_button, row_secondary_button, semibold, ButtonKind,
+    ButtonSize, Palette,
+};
 use crate::ui::KrakenApp;
 use crate::updater::{UpdateCheckResult, UpdateDownloadState, CURRENT_VERSION, RELEASES_PAGE_URL};
 
@@ -59,7 +62,7 @@ pub(super) fn render_updates_section(app: &mut KrakenApp, ui: &mut egui::Ui, p: 
                                     UpdateCheckResult::NoReleases { .. } => {
                                         pill_badge(
                                             ui,
-                                            p.surface_container,
+                                            p.chip_fill,
                                             p.on_surface_variant,
                                             Some(p.outline),
                                             "No releases published",
@@ -89,28 +92,20 @@ pub(super) fn render_updates_section(app: &mut KrakenApp, ui: &mut egui::Ui, p: 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         let busy = checking || downloading;
-                        if ui
-                            .add_enabled(
-                                !busy,
-                                egui::Button::new(semibold(
-                                    if checking {
-                                        "Checking..."
-                                    } else {
-                                        "Check for updates"
-                                    },
-                                    12.5,
-                                    if busy {
-                                        p.outline
-                                    } else {
-                                        p.on_surface_variant
-                                    },
-                                ))
-                                .fill(p.surface_lowest)
-                                .stroke(Stroke::new(1.0_f32, p.outline_variant))
-                                .rounding(Rounding::same(7.0))
-                                .min_size(egui::Vec2::new(0.0, 30.0)),
-                            )
-                            .clicked()
+                        if glass_button(
+                            ui,
+                            p,
+                            if checking {
+                                "Checking..."
+                            } else {
+                                "Check for updates"
+                            },
+                            ButtonKind::Secondary,
+                            ButtonSize::Medium,
+                            0.0,
+                            !busy,
+                        )
+                        .clicked()
                         {
                             app.start_update_check(true);
                         }
@@ -133,9 +128,9 @@ pub(super) fn render_updates_section(app: &mut KrakenApp, ui: &mut egui::Ui, p: 
                             let mut trigger_install: Option<(std::path::PathBuf, bool)> = None;
 
                             egui::Frame::none()
-                                .fill(p.surface_low)
-                                .rounding(Rounding::same(8.0))
-                                .stroke(Stroke::new(1.0_f32, p.outline_variant))
+                                .fill(p.chip_fill)
+                                .rounding(Rounding::same(10.0))
+                                .stroke(Stroke::new(1.0_f32, p.control_edge))
                                 .inner_margin(Margin::symmetric(14.0, 12.0))
                                 .show(ui, |ui| {
                                     ui.set_width(ui.available_width());

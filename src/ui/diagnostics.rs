@@ -3,9 +3,9 @@ use eframe::egui::{self, Color32, FontId, Margin, RichText, Rounding, Stroke, Te
 use crate::models::{DiagnosticsLine, HistoryStatus, LogLevel};
 use crate::telemetry::format_duration;
 use crate::ui::theme::{
-    card_header_frame, destructive_button, divider, page_container, page_header, pill_badge,
-    secondary_button, semibold, styled_text_edit, table_card_frame, table_header_cell,
-    tunnel_status_style, Palette,
+    card_header_frame, chip_button, destructive_button, divider, page_container, page_header,
+    pill_badge, secondary_button, segment_button, semibold, styled_text_edit, table_card_frame,
+    table_header_cell, tunnel_status_style, ButtonSize, Palette,
 };
 use crate::ui::KrakenApp;
 use crate::vpn::state::TunnelState;
@@ -169,7 +169,13 @@ fn render_console_terminal(
         })
         .collect();
 
-    let (status_bg, status_fg, status_dot, status_label) = tunnel_status_style(p, state);
+    let (mut status_bg, mut status_fg, status_dot, status_label) = tunnel_status_style(p, state);
+    // The terminal is always dark, whatever the theme: the neutral theme chip would
+    // vanish on it in light mode, so use a fixed light-on-dark chip instead.
+    if matches!(state, TunnelState::Disconnected) {
+        status_bg = Color32::from_rgba_premultiplied(26, 26, 26, 26);
+        status_fg = Color32::from_rgb(170, 180, 175);
+    }
     let session_meta = match state {
         TunnelState::Connected {
             profile_name,
@@ -433,7 +439,7 @@ fn render_history_table(app: &KrakenApp, ui: &mut egui::Ui, p: &Palette) {
             }
             let (bg, fg) = match h.status {
                 HistoryStatus::Connected => (p.success_container, p.on_success_container),
-                HistoryStatus::Disconnected => (p.surface_container, p.on_surface_variant),
+                HistoryStatus::Disconnected => (p.chip_fill, p.on_surface_variant),
                 HistoryStatus::Failed => (p.error_container, p.on_error_container),
             };
             egui::Frame::none()
@@ -532,49 +538,13 @@ fn segment_pill(
     active: bool,
     on_click: impl FnOnce(),
 ) {
-    let fill = if active { p.primary } else { p.surface_lowest };
-    let fg = if active {
-        p.on_primary
-    } else {
-        p.on_surface_variant
-    };
-    let stroke = if active {
-        Stroke::NONE
-    } else {
-        Stroke::new(1.0_f32, p.outline_variant)
-    };
-    let btn = egui::Button::new(semibold(label, 12.5, fg))
-        .fill(fill)
-        .stroke(stroke)
-        .rounding(Rounding::same(8.0))
-        .min_size(Vec2::new(0.0, 30.0));
-    if ui.add(btn).clicked() {
+    if segment_button(ui, p, label, active, ButtonSize::Small, 0.0).clicked() {
         on_click();
     }
 }
 
 fn filter_pill(ui: &mut egui::Ui, p: &Palette, label: &str, active: bool, on_click: impl FnOnce()) {
-    let fill = if active {
-        p.surface_lowest
-    } else {
-        p.surface_container
-    };
-    let fg = if active {
-        p.primary
-    } else {
-        p.on_surface_variant
-    };
-    let stroke = if active {
-        Stroke::new(1.0_f32, p.primary)
-    } else {
-        Stroke::new(1.0_f32, p.outline_variant)
-    };
-    let btn = egui::Button::new(semibold(label, 12.0, fg))
-        .fill(fill)
-        .stroke(stroke)
-        .rounding(Rounding::same(7.0))
-        .min_size(Vec2::new(0.0, 30.0));
-    if ui.add(btn).clicked() {
+    if chip_button(ui, p, label, active).clicked() {
         on_click();
     }
 }

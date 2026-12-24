@@ -4,7 +4,9 @@ use eframe::egui::{self, Align2, Color32, Margin, Pos2, RichText, Rounding, Sens
 use crate::models::ThemeMode;
 use crate::telemetry::format_duration;
 use crate::ui::state::NavTab;
-use crate::ui::theme::{divider, semibold, tunnel_status_style, Palette};
+use crate::ui::theme::{
+    divider, glass_button, semibold, tunnel_status_style, ButtonKind, ButtonSize, Palette,
+};
 use crate::ui::KrakenApp;
 use crate::updater::UpdateCheckResult;
 use crate::vpn::state::TunnelState;
@@ -18,8 +20,8 @@ impl KrakenApp {
             .exact_width(224.0)
             .frame(
                 egui::Frame::none()
-                    .fill(p.surface_low)
-                    .stroke(Stroke::new(1.0_f32, p.outline_variant))
+                    .fill(p.glass_fill)
+                    .stroke(Stroke::new(1.0_f32, p.glass_edge))
                     .inner_margin(Margin::symmetric(14.0, 18.0)),
             )
             .show(ctx, |ui| {
@@ -110,19 +112,17 @@ impl KrakenApp {
                                 ThemeMode::Light => "Dark",
                                 ThemeMode::Dark => "Light",
                             };
-                            let btn = egui::Button::new(
-                                RichText::new(mode_label)
-                                    .size(11.0)
-                                    .color(p.on_surface_variant),
+                            if glass_button(
+                                ui,
+                                &p,
+                                mode_label,
+                                ButtonKind::Quiet,
+                                ButtonSize::Small,
+                                56.0,
+                                true,
                             )
-                            .fill(p.surface_container)
-                            .stroke(Stroke::new(1.0_f32, p.outline_variant))
-                            .rounding(Rounding::same(6.0))
-                            .min_size(Vec2::new(42.0, 22.0));
-                            if ui
-                                .add(btn)
-                                .on_hover_text("Switch Light / Dark theme")
-                                .clicked()
+                            .on_hover_text("Switch Light / Dark theme")
+                            .clicked()
                             {
                                 self.settings.theme = match self.settings.theme {
                                     ThemeMode::Light => ThemeMode::Dark,
@@ -181,23 +181,24 @@ fn nav_rail_item(
     label: &str,
     selected: bool,
 ) -> egui::Response {
-    let desired = Vec2::new(ui.available_width(), 38.0);
+    let desired = Vec2::new(ui.available_width(), 42.0);
     let (rect, response) = ui.allocate_exact_size(desired, Sense::click());
 
     if ui.is_rect_visible(rect) {
+        // Nested inside the glass sidebar: tinted fills only, never another glass pane.
         let fill = if selected {
-            p.surface_lowest
+            p.glass_selected
         } else if response.hovered() {
-            p.surface_container
+            p.glass_inner
         } else {
             Color32::TRANSPARENT
         };
         let stroke = if selected {
-            Stroke::new(1.0_f32, p.outline_variant)
+            Stroke::new(1.0_f32, p.glass_edge)
         } else {
             Stroke::NONE
         };
-        ui.painter().rect(rect, Rounding::same(8.0), fill, stroke);
+        ui.painter().rect(rect, Rounding::same(10.0), fill, stroke);
 
         let fg = if selected {
             p.primary

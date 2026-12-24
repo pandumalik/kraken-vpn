@@ -1,9 +1,10 @@
-use eframe::egui::{self, Align2, Margin, Order, RichText, Rounding, Stroke, Vec2};
+use eframe::egui::{self, Align2, Margin, Order, RichText, Rounding, Vec2};
 
 use crate::models::{OpenConnectProtocol, VpnProtocol};
 use crate::ui::theme::{
-    divider, modal_card_frame, pill_badge, primary_button, responsive_modal_size,
-    row_secondary_button, secondary_button, semibold, styled_text_edit, Palette, CONTROL_HEIGHT,
+    divider, glass_button, modal_card_frame, pill_badge, primary_button, responsive_modal_size,
+    row_secondary_button, secondary_button, segment_button, semibold, styled_text_edit, ButtonKind,
+    ButtonSize, Palette, CARD_ROUNDING, CONTROL_HEIGHT,
 };
 use crate::ui::{paint_backdrop, KrakenApp, ProfileFormState};
 
@@ -50,13 +51,17 @@ pub fn render_modal(app: &mut KrakenApp, ctx: &egui::Context) {
                                 );
                             });
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
-                                let close_btn =
-                                    egui::Button::new(semibold("✕", 13.0, p.on_surface_variant))
-                                        .fill(p.surface_low)
-                                        .stroke(Stroke::new(1.0_f32, p.outline_variant))
-                                        .rounding(Rounding::same(7.0))
-                                        .min_size(Vec2::splat(28.0));
-                                if ui.add(close_btn).clicked() {
+                                if glass_button(
+                                    ui,
+                                    &p,
+                                    "✕",
+                                    ButtonKind::Quiet,
+                                    ButtonSize::Small,
+                                    30.0,
+                                    true,
+                                )
+                                .clicked()
+                                {
                                     close_requested = true;
                                 }
                             });
@@ -83,12 +88,12 @@ pub fn render_modal(app: &mut KrakenApp, ctx: &egui::Context) {
                 divider(ui, &p);
 
                 egui::Frame::none()
-                    .fill(p.surface_low)
+                    .fill(p.chip_fill)
                     .rounding(Rounding {
                         nw: 0.0,
                         ne: 0.0,
-                        sw: 11.0,
-                        se: 11.0,
+                        sw: CARD_ROUNDING - 1.0,
+                        se: CARD_ROUNDING - 1.0,
                     })
                     .inner_margin(Margin::symmetric(22.0, 13.0))
                     .show(ui, |ui| {
@@ -101,16 +106,17 @@ pub fn render_modal(app: &mut KrakenApp, ctx: &egui::Context) {
                                 } else {
                                     "Test endpoint"
                                 };
-                                let btn = egui::Button::new(semibold(
+                                if glass_button(
+                                    ui,
+                                    &p,
                                     label,
-                                    13.0,
-                                    if testing { p.outline } else { p.on_surface },
-                                ))
-                                .fill(p.surface_lowest)
-                                .stroke(Stroke::new(1.0_f32, p.outline_variant))
-                                .rounding(Rounding::same(8.0))
-                                .min_size(Vec2::new(0.0, 34.0));
-                                if ui.add_enabled(!testing, btn).clicked() {
+                                    ButtonKind::Secondary,
+                                    ButtonSize::Large,
+                                    96.0,
+                                    !testing,
+                                )
+                                .clicked()
+                                {
                                     match app.profile_form.to_profile() {
                                         Ok(prof) => {
                                             app.profile_form.validation_error = None;
@@ -206,23 +212,8 @@ fn render_form_fields(app: &mut KrakenApp, ui: &mut egui::Ui, p: &Palette, field
             (VpnProtocol::OpenConnect, "OpenConnect SSL"),
         ] {
             let active = app.profile_form.protocol == proto;
-            let fill = if active { p.primary } else { p.surface_low };
-            let fg = if active {
-                p.on_primary
-            } else {
-                p.on_surface_variant
-            };
-            let stroke = if active {
-                Stroke::NONE
-            } else {
-                Stroke::new(1.0_f32, p.outline_variant)
-            };
-            let btn = egui::Button::new(semibold(label, 12.5, fg))
-                .fill(fill)
-                .stroke(stroke)
-                .rounding(Rounding::same(8.0))
-                .min_size(Vec2::new(seg_w, 32.0));
-            if ui.add(btn).clicked() && !active {
+            let clicked = segment_button(ui, p, label, active, ButtonSize::Medium, seg_w).clicked();
+            if clicked && !active {
                 app.profile_form.protocol = proto;
                 app.profile_form.validation_error = None;
                 app.openconnect_test_result = None;
