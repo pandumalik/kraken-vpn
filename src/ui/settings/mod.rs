@@ -58,7 +58,7 @@ pub fn render(app: &mut KrakenApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 ui,
                 &p,
                 "Keep running in system tray on close",
-                "Closing the window hides Kraken VPN to the system tray so active VPN tunnels stay connected. Use Quit in the tray menu to exit completely.",
+                "While a VPN tunnel is active, closing the window hides Kraken VPN to the system tray so it stays connected. With no active connection, closing the window exits the app. Use Quit in the tray menu to exit completely.",
                 &mut app.settings.minimize_to_tray_on_close,
                 &mut changed,
             );

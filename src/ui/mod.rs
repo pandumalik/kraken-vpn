@@ -477,7 +477,11 @@ impl eframe::App for KrakenApp {
             return;
         }
 
-        if ctx.input(|i| i.viewport().close_requested()) && self.settings.minimize_to_tray_on_close
+        // Hide to tray only while a tunnel is up (or coming up / going down);
+        // with no active connection, closing the window exits the app.
+        if ctx.input(|i| i.viewport().close_requested())
+            && self.settings.minimize_to_tray_on_close
+            && self.manager.state().is_busy()
         {
             if let Some(ref tray) = self.tray {
                 tray.capture_window_handle();
