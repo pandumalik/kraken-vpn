@@ -18,6 +18,15 @@ pub(super) fn render_appearance_and_storage(
     divider(ui, p);
     render_color_palette_row(app, ui, p, changed);
     divider(ui, p);
+    super::setting_toggle_row(
+        ui,
+        p,
+        "Reduce transparency",
+        "Make frosted glass panels nearly opaque for better readability. Also applied automatically when Windows transparency effects are turned off.",
+        &mut app.settings.reduce_transparency,
+        changed,
+    );
+    divider(ui, p);
     render_storage_row(app, ui, p);
     divider(ui, p);
     render_reset_row(app, ui, p, changed);

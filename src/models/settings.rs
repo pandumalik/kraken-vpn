@@ -90,6 +90,10 @@ pub struct AppSettings {
     #[serde(default = "default_true")]
     pub minimize_to_tray_on_close: bool,
 
+    /// Render glass surfaces nearly opaque (accessibility / readability).
+    #[serde(default)]
+    pub reduce_transparency: bool,
+
     /// Profile that most recently reached the Connected state; used by Quick connect.
     #[serde(default)]
     pub last_connected_profile_id: Option<Uuid>,
@@ -137,6 +141,7 @@ impl Default for AppSettings {
             switch_policy: SwitchPolicy::AutoSwitch,
             auto_trust_server_cert: false,
             minimize_to_tray_on_close: true,
+            reduce_transparency: false,
             last_connected_profile_id: None,
         }
     }

@@ -4,30 +4,43 @@ use eframe::egui::{
 
 use super::{semibold, Palette};
 
-pub const CONTROL_HEIGHT: f32 = 30.0;
+pub const CONTROL_HEIGHT: f32 = 36.0;
+pub const BUTTON_HEIGHT: f32 = 40.0;
+pub const CARD_ROUNDING: f32 = 16.0;
+const BUTTON_ROUNDING: f32 = 10.0;
+
+fn glass_shadow(p: &Palette) -> egui::epaint::Shadow {
+    egui::epaint::Shadow {
+        offset: Vec2::new(0.0, 8.0),
+        blur: 32.0,
+        spread: 0.0,
+        color: p.glass_shadow,
+    }
+}
+
+/// Frosted pane: translucent fill + hairline edge + soft shadow.
+pub fn glass_panel_frame(p: &Palette) -> egui::Frame {
+    egui::Frame::none()
+        .fill(p.glass_fill)
+        .rounding(Rounding::same(CARD_ROUNDING))
+        .stroke(Stroke::new(1.0_f32, p.glass_edge))
+        .shadow(glass_shadow(p))
+}
 
 pub fn card_frame(p: &Palette) -> egui::Frame {
-    egui::Frame::none()
-        .fill(p.surface_lowest)
-        .rounding(Rounding::same(12.0))
-        .stroke(Stroke::new(1.0_f32, p.outline_variant))
-        .inner_margin(Margin::same(20.0))
+    glass_panel_frame(p).inner_margin(Margin::same(22.0))
 }
 
 pub fn table_card_frame(p: &Palette) -> egui::Frame {
-    egui::Frame::none()
-        .fill(p.surface_lowest)
-        .rounding(Rounding::same(12.0))
-        .stroke(Stroke::new(1.0_f32, p.outline_variant))
-        .inner_margin(Margin::same(0.0))
+    glass_panel_frame(p).inner_margin(Margin::same(0.0))
 }
 
 pub fn card_header_frame(p: &Palette, margin: Margin) -> egui::Frame {
     egui::Frame::none()
-        .fill(p.surface_low)
+        .fill(p.glass_inner)
         .rounding(Rounding {
-            nw: 11.0,
-            ne: 11.0,
+            nw: CARD_ROUNDING - 1.0,
+            ne: CARD_ROUNDING - 1.0,
             sw: 0.0,
             se: 0.0,
         })
@@ -36,14 +49,14 @@ pub fn card_header_frame(p: &Palette, margin: Margin) -> egui::Frame {
 
 pub fn modal_card_frame(p: &Palette, margin: Margin) -> egui::Frame {
     egui::Frame::none()
-        .fill(p.surface_lowest)
-        .rounding(Rounding::same(12.0))
-        .stroke(Stroke::new(1.0_f32, p.outline_variant))
+        .fill(p.glass_fill_strong)
+        .rounding(Rounding::same(CARD_ROUNDING))
+        .stroke(Stroke::new(1.0_f32, p.glass_edge))
         .shadow(egui::epaint::Shadow {
-            offset: Vec2::new(0.0, 10.0),
-            blur: 28.0,
+            offset: Vec2::new(0.0, 16.0),
+            blur: 48.0,
             spread: 0.0,
-            color: Color32::from_black_alpha(52),
+            color: Color32::from_black_alpha(if p.is_dark { 120 } else { 40 }),
         })
         .inner_margin(margin)
 }
@@ -80,29 +93,29 @@ pub fn divider(ui: &mut Ui, p: &Palette) {
 }
 
 pub fn primary_button(ui: &mut Ui, p: &Palette, text: &str) -> Response {
-    let btn = egui::Button::new(semibold(text, 13.5, p.on_primary))
+    let btn = egui::Button::new(semibold(text, 14.0, p.on_primary))
         .fill(p.primary)
         .stroke(Stroke::NONE)
-        .rounding(Rounding::same(8.0))
-        .min_size(Vec2::new(0.0, 34.0));
+        .rounding(Rounding::same(BUTTON_ROUNDING))
+        .min_size(Vec2::new(96.0, BUTTON_HEIGHT));
     ui.add(btn)
 }
 
 pub fn secondary_button(ui: &mut Ui, p: &Palette, text: &str) -> Response {
-    let btn = egui::Button::new(semibold(text, 13.5, p.on_surface))
-        .fill(p.surface_lowest)
+    let btn = egui::Button::new(semibold(text, 14.0, p.on_surface))
+        .fill(p.glass_inner)
         .stroke(Stroke::new(1.0_f32, p.outline_variant))
-        .rounding(Rounding::same(8.0))
-        .min_size(Vec2::new(0.0, 34.0));
+        .rounding(Rounding::same(BUTTON_ROUNDING))
+        .min_size(Vec2::new(96.0, BUTTON_HEIGHT));
     ui.add(btn)
 }
 
 pub fn destructive_button(ui: &mut Ui, p: &Palette, text: &str) -> Response {
-    let btn = egui::Button::new(semibold(text, 13.5, p.on_error_container))
+    let btn = egui::Button::new(semibold(text, 14.0, p.on_error_container))
         .fill(p.error_container)
         .stroke(Stroke::new(1.0_f32, p.error.linear_multiply(0.35)))
-        .rounding(Rounding::same(8.0))
-        .min_size(Vec2::new(0.0, 34.0));
+        .rounding(Rounding::same(BUTTON_ROUNDING))
+        .min_size(Vec2::new(96.0, BUTTON_HEIGHT));
     ui.add(btn)
 }
 
@@ -110,7 +123,7 @@ pub fn styled_text_edit(text: &mut String, width: f32) -> egui::TextEdit<'_> {
     egui::TextEdit::singleline(text)
         .desired_width(width)
         .min_size(Vec2::new(width, CONTROL_HEIGHT))
-        .margin(Margin::symmetric(10.0, 5.0))
+        .margin(Margin::symmetric(12.0, 8.0))
         .vertical_align(egui::Align::Center)
 }
 
@@ -121,28 +134,28 @@ pub fn row_primary_button(ui: &mut Ui, p: &Palette, text: &str, enabled: bool) -
         p.surface_highest
     };
     let fg = if enabled { p.on_primary } else { p.outline };
-    let btn = egui::Button::new(semibold(text, 12.5, fg))
+    let btn = egui::Button::new(semibold(text, 13.0, fg))
         .fill(fill)
         .stroke(Stroke::NONE)
-        .rounding(Rounding::same(7.0))
-        .min_size(Vec2::new(78.0, CONTROL_HEIGHT));
+        .rounding(Rounding::same(9.0))
+        .min_size(Vec2::new(88.0, CONTROL_HEIGHT));
     ui.add_enabled(enabled, btn)
 }
 
 pub fn row_secondary_button(ui: &mut Ui, p: &Palette, text: &str) -> Response {
-    let btn = egui::Button::new(semibold(text, 12.5, p.on_surface_variant))
-        .fill(p.surface_lowest)
+    let btn = egui::Button::new(semibold(text, 13.0, p.on_surface_variant))
+        .fill(p.glass_inner)
         .stroke(Stroke::new(1.0_f32, p.outline_variant))
-        .rounding(Rounding::same(7.0))
+        .rounding(Rounding::same(9.0))
         .min_size(Vec2::new(0.0, CONTROL_HEIGHT));
     ui.add(btn)
 }
 
 pub fn row_danger_button(ui: &mut Ui, p: &Palette, text: &str) -> Response {
-    let btn = egui::Button::new(semibold(text, 12.5, p.on_error_container))
+    let btn = egui::Button::new(semibold(text, 13.0, p.on_error_container))
         .fill(p.error_container)
         .stroke(Stroke::NONE)
-        .rounding(Rounding::same(7.0))
+        .rounding(Rounding::same(9.0))
         .min_size(Vec2::new(0.0, CONTROL_HEIGHT));
     ui.add(btn)
 }

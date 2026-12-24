@@ -14,7 +14,7 @@ pub use state::{NavTab, ProfileFormState, ToastNotice};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Margin, Rounding, Stroke, TextureHandle, Vec2};
+use eframe::egui::{self, Color32, Margin, Rounding, Stroke, TextureHandle, Vec2};
 use uuid::Uuid;
 
 use crate::models::{
@@ -25,7 +25,7 @@ use crate::platform::{check_binary, is_elevated, relaunch_as_admin, BinaryCheckR
 use crate::store::ProfileStore;
 use crate::telemetry::TelemetrySnapshot;
 use crate::tray::TrayController;
-use crate::ui::theme::{apply_stitch_theme, install_fonts, semibold, Palette};
+use crate::ui::theme::{apply_stitch_theme, install_fonts, paint_glass_canvas, semibold, Palette};
 use crate::updater::{
     check_for_updates, download_update, launch_downloaded_update, ReleaseInfo, UpdateCheckResult,
     UpdateDownloadEvent, UpdateDownloadState,
@@ -533,6 +533,7 @@ impl eframe::App for KrakenApp {
         ctx.request_repaint_after(refresh);
 
         let p = self.palette();
+        paint_glass_canvas(ctx, &p);
 
         #[cfg(windows)]
         if !self.is_admin {
@@ -540,8 +541,8 @@ impl eframe::App for KrakenApp {
                 .frame(
                     egui::Frame::none()
                         .fill(p.warning_container)
-                        .stroke(Stroke::new(1.0_f32, p.outline_variant))
-                        .inner_margin(Margin::symmetric(18.0, 8.0)),
+                        .stroke(Stroke::new(1.0_f32, p.glass_edge))
+                        .inner_margin(Margin::symmetric(18.0, 10.0)),
                 )
                 .show(ctx, |ui| {
                     ui.horizontal(|ui| {
@@ -559,10 +560,10 @@ impl eframe::App for KrakenApp {
                                 12.0,
                                 p.on_warning_container,
                             ))
-                            .fill(p.surface_lowest)
+                            .fill(p.glass_inner)
                             .stroke(Stroke::new(1.0_f32, p.warning.linear_multiply(0.5)))
-                            .rounding(Rounding::same(7.0))
-                            .min_size(Vec2::new(0.0, 26.0));
+                            .rounding(Rounding::same(9.0))
+                            .min_size(Vec2::new(0.0, 32.0));
                             if ui.add(btn).clicked() {
                                 match relaunch_as_admin() {
                                     Ok(()) => {
@@ -594,7 +595,7 @@ impl eframe::App for KrakenApp {
                 .frame(
                     egui::Frame::none()
                         .fill(fill)
-                        .stroke(Stroke::new(1.0_f32, p.outline_variant))
+                        .stroke(Stroke::new(1.0_f32, p.glass_edge))
                         .inner_margin(Margin::symmetric(20.0, 9.0)),
                 )
                 .show(ctx, |ui| {
@@ -610,8 +611,10 @@ impl eframe::App for KrakenApp {
 
         egui::CentralPanel::default()
             .frame(
+                // Transparent: the blob canvas painted above shows through, and the
+                // glass cards inside frost over it.
                 egui::Frame::none()
-                    .fill(p.surface)
+                    .fill(Color32::TRANSPARENT)
                     .inner_margin(Margin::symmetric(pad_x, pad_y)),
             )
             .show(ctx, |ui| {

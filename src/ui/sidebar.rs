@@ -18,8 +18,8 @@ impl KrakenApp {
             .exact_width(224.0)
             .frame(
                 egui::Frame::none()
-                    .fill(p.surface_low)
-                    .stroke(Stroke::new(1.0_f32, p.outline_variant))
+                    .fill(p.glass_fill)
+                    .stroke(Stroke::new(1.0_f32, p.glass_edge))
                     .inner_margin(Margin::symmetric(14.0, 18.0)),
             )
             .show(ctx, |ui| {
@@ -181,23 +181,24 @@ fn nav_rail_item(
     label: &str,
     selected: bool,
 ) -> egui::Response {
-    let desired = Vec2::new(ui.available_width(), 38.0);
+    let desired = Vec2::new(ui.available_width(), 42.0);
     let (rect, response) = ui.allocate_exact_size(desired, Sense::click());
 
     if ui.is_rect_visible(rect) {
+        // Nested inside the glass sidebar: tinted fills only, never another glass pane.
         let fill = if selected {
-            p.surface_lowest
+            p.glass_selected
         } else if response.hovered() {
-            p.surface_container
+            p.glass_inner
         } else {
             Color32::TRANSPARENT
         };
         let stroke = if selected {
-            Stroke::new(1.0_f32, p.outline_variant)
+            Stroke::new(1.0_f32, p.glass_edge)
         } else {
             Stroke::NONE
         };
-        ui.painter().rect(rect, Rounding::same(8.0), fill, stroke);
+        ui.painter().rect(rect, Rounding::same(10.0), fill, stroke);
 
         let fg = if selected {
             p.primary
