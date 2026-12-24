@@ -1,14 +1,14 @@
 use chrono::Utc;
-use eframe::egui::{self, Margin, RichText, Rounding, Stroke, Vec2};
+use eframe::egui::{self, Color32, Margin, RichText, Rounding, Vec2};
 use uuid::Uuid;
 
 use crate::models::{SwitchPolicy, VpnProfile, VpnProtocol};
 use crate::telemetry::{format_bytes, format_duration, format_speed};
 use crate::ui::theme::{
-    card_frame, card_header_frame, destructive_button, divider, page_container, page_header,
-    pill_badge, primary_button, row_danger_button, row_primary_button, row_secondary_button,
-    secondary_button, semibold, styled_text_edit, table_card_frame, table_header_cell,
-    tunnel_status_style, Palette,
+    card_frame, card_header_frame, destructive_button, divider, glass_button, page_container,
+    page_header, pill_badge, primary_button, row_danger_button, row_primary_button,
+    row_secondary_button, secondary_button, semibold, styled_text_edit, table_card_frame,
+    table_header_cell, tunnel_status_style, ButtonKind, ButtonSize, Palette, CARD_ROUNDING,
 };
 use crate::ui::{KrakenApp, NavTab};
 use crate::vpn::state::TunnelState;
@@ -68,7 +68,7 @@ fn render_active_tunnel_card(
                         | TunnelState::Connecting { protocol, .. } => {
                             pill_badge(
                                 ui,
-                                p.surface_container,
+                                p.chip_fill,
                                 p.on_surface_variant,
                                 None,
                                 protocol.label(),
@@ -77,7 +77,7 @@ fn render_active_tunnel_card(
                         _ => {
                             pill_badge(
                                 ui,
-                                p.surface_container,
+                                p.chip_fill,
                                 p.on_surface_variant,
                                 None,
                                 "Single-tunnel guard",
@@ -265,7 +265,7 @@ fn render_saved_profiles_table(
         ui.label(semibold("Saved profiles", 15.5, p.on_surface));
         pill_badge(
             ui,
-            p.surface_container,
+            p.chip_fill,
             p.on_surface_variant,
             None,
             &app.profiles.len().to_string(),
@@ -293,6 +293,9 @@ fn render_saved_profiles_table(
 
     table_card_frame(p).show(ui, |ui| {
         ui.set_width(ui.available_width());
+        // Rows sit flush against the dividers: any vertical item gap would let the
+        // translucent card show through as a stripe between rows.
+        ui.spacing_mut().item_spacing.y = 0.0;
 
         if app.profiles.is_empty() {
             egui::Frame::none()
@@ -375,10 +378,12 @@ fn render_saved_profiles_table(
             }
             let is_this_active = active_id == Some(profile.id);
             let other_active = active_id.is_some() && !is_this_active;
+            // Rows are see-through so the card's glass reads as one surface;
+            // only the active row gets a tint.
             let row_bg = if is_this_active {
-                p.surface_low
+                p.glass_selected
             } else {
-                p.surface_lowest
+                Color32::TRANSPARENT
             };
 
             egui::Frame::none()
@@ -387,8 +392,8 @@ fn render_saved_profiles_table(
                     Rounding {
                         nw: 0.0,
                         ne: 0.0,
-                        sw: 11.0,
-                        se: 11.0,
+                        sw: CARD_ROUNDING - 1.0,
+                        se: CARD_ROUNDING - 1.0,
                     }
                 } else {
                     Rounding::ZERO
@@ -416,7 +421,7 @@ fn render_saved_profiles_table(
                             |ui| {
                                 pill_badge(
                                     ui,
-                                    p.surface_container,
+                                    p.chip_fill,
                                     p.on_surface_variant,
                                     None,
                                     &profile.protocol_badge(),
@@ -449,12 +454,17 @@ fn render_saved_profiles_table(
                                 edit_target = Some((*profile).clone());
                             }
                             if is_this_active {
-                                let disc = egui::Button::new(semibold("Disconnect", 12.5, p.error))
-                                    .fill(p.surface_lowest)
-                                    .stroke(Stroke::new(1.0_f32, p.error.linear_multiply(0.5)))
-                                    .rounding(Rounding::same(7.0))
-                                    .min_size(Vec2::new(84.0, 28.0));
-                                if ui.add(disc).clicked() {
+                                if glass_button(
+                                    ui,
+                                    p,
+                                    "Disconnect",
+                                    ButtonKind::DangerOutline,
+                                    ButtonSize::Medium,
+                                    88.0,
+                                    true,
+                                )
+                                .clicked()
+                                {
                                     disconnect_clicked = true;
                                 }
                             } else {

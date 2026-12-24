@@ -90,9 +90,9 @@ impl KrakenApp {
                         );
                         ui.add_space(3.0);
                         egui::Frame::none()
-                            .fill(p.surface_low)
-                            .rounding(Rounding::same(8.0))
-                            .stroke(Stroke::new(1.0_f32, p.outline_variant))
+                            .fill(p.chip_fill)
+                            .rounding(Rounding::same(10.0))
+                            .stroke(Stroke::new(1.0_f32, p.control_edge))
                             .inner_margin(Margin::same(9.0))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
@@ -120,9 +120,9 @@ impl KrakenApp {
                     );
                     ui.add_space(4.0);
                     egui::Frame::none()
-                        .fill(p.surface_low)
-                        .rounding(Rounding::same(8.0))
-                        .stroke(Stroke::new(1.0_f32, p.outline_variant))
+                        .fill(p.chip_fill)
+                        .rounding(Rounding::same(10.0))
+                        .stroke(Stroke::new(1.0_f32, p.control_edge))
                         .inner_margin(Margin::same(10.0))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
@@ -243,9 +243,9 @@ impl KrakenApp {
                     );
                     ui.add_space(10.0);
                     egui::Frame::none()
-                        .fill(p.surface_low)
-                        .rounding(Rounding::same(8.0))
-                        .stroke(Stroke::new(1.0_f32, p.outline_variant))
+                        .fill(p.chip_fill)
+                        .rounding(Rounding::same(10.0))
+                        .stroke(Stroke::new(1.0_f32, p.control_edge))
                         .inner_margin(Margin::same(10.0))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());

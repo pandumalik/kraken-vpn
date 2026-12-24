@@ -4,7 +4,9 @@ use eframe::egui::{self, Align2, Color32, Margin, Pos2, RichText, Rounding, Sens
 use crate::models::ThemeMode;
 use crate::telemetry::format_duration;
 use crate::ui::state::NavTab;
-use crate::ui::theme::{divider, semibold, tunnel_status_style, Palette};
+use crate::ui::theme::{
+    divider, glass_button, semibold, tunnel_status_style, ButtonKind, ButtonSize, Palette,
+};
 use crate::ui::KrakenApp;
 use crate::updater::UpdateCheckResult;
 use crate::vpn::state::TunnelState;
@@ -110,19 +112,17 @@ impl KrakenApp {
                                 ThemeMode::Light => "Dark",
                                 ThemeMode::Dark => "Light",
                             };
-                            let btn = egui::Button::new(
-                                RichText::new(mode_label)
-                                    .size(11.0)
-                                    .color(p.on_surface_variant),
+                            if glass_button(
+                                ui,
+                                &p,
+                                mode_label,
+                                ButtonKind::Quiet,
+                                ButtonSize::Small,
+                                56.0,
+                                true,
                             )
-                            .fill(p.surface_container)
-                            .stroke(Stroke::new(1.0_f32, p.outline_variant))
-                            .rounding(Rounding::same(6.0))
-                            .min_size(Vec2::new(42.0, 22.0));
-                            if ui
-                                .add(btn)
-                                .on_hover_text("Switch Light / Dark theme")
-                                .clicked()
+                            .on_hover_text("Switch Light / Dark theme")
+                            .clicked()
                             {
                                 self.settings.theme = match self.settings.theme {
                                     ThemeMode::Light => ThemeMode::Dark,

@@ -14,7 +14,7 @@ pub use state::{NavTab, ProfileFormState, ToastNotice};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Color32, Margin, Rounding, Stroke, TextureHandle, Vec2};
+use eframe::egui::{self, Color32, Margin, Stroke, TextureHandle};
 use uuid::Uuid;
 
 use crate::models::{
@@ -25,7 +25,10 @@ use crate::platform::{check_binary, is_elevated, relaunch_as_admin, BinaryCheckR
 use crate::store::ProfileStore;
 use crate::telemetry::TelemetrySnapshot;
 use crate::tray::TrayController;
-use crate::ui::theme::{apply_stitch_theme, install_fonts, paint_glass_canvas, semibold, Palette};
+use crate::ui::theme::{
+    apply_stitch_theme, glass_button, install_fonts, paint_glass_canvas, semibold, ButtonKind,
+    ButtonSize, Palette,
+};
 use crate::updater::{
     check_for_updates, download_update, launch_downloaded_update, ReleaseInfo, UpdateCheckResult,
     UpdateDownloadEvent, UpdateDownloadState,
@@ -555,16 +558,17 @@ impl eframe::App for KrakenApp {
                             .wrap(),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let btn = egui::Button::new(semibold(
+                            if glass_button(
+                                ui,
+                                &p,
                                 "Relaunch as Admin",
-                                12.0,
-                                p.on_warning_container,
-                            ))
-                            .fill(p.glass_inner)
-                            .stroke(Stroke::new(1.0_f32, p.warning.linear_multiply(0.5)))
-                            .rounding(Rounding::same(9.0))
-                            .min_size(Vec2::new(0.0, 32.0));
-                            if ui.add(btn).clicked() {
+                                ButtonKind::Secondary,
+                                ButtonSize::Small,
+                                0.0,
+                                true,
+                            )
+                            .clicked()
+                            {
                                 match relaunch_as_admin() {
                                     Ok(()) => {
                                         self.quit_requested = true;

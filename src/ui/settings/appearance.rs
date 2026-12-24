@@ -4,7 +4,7 @@ use crate::models::{AppSettings, ColorPreset, ThemeMode};
 use crate::platform::check_binary;
 use crate::ui::theme::{
     active_theme_colors, destructive_button, divider, pill_badge, preset_colors,
-    row_secondary_button, semibold, Palette,
+    row_secondary_button, segment_button, semibold, ButtonSize, Palette,
 };
 use crate::ui::KrakenApp;
 
@@ -60,23 +60,9 @@ fn render_theme_mode_row(app: &mut KrakenApp, ui: &mut egui::Ui, p: &Palette, ch
                     ui.spacing_mut().item_spacing.x = 6.0;
                     for (mode, label) in [(ThemeMode::Dark, "Dark"), (ThemeMode::Light, "Light")] {
                         let active = app.settings.theme == mode;
-                        let fill = if active { p.primary } else { p.surface_lowest };
-                        let fg = if active {
-                            p.on_primary
-                        } else {
-                            p.on_surface_variant
-                        };
-                        let stroke = if active {
-                            Stroke::NONE
-                        } else {
-                            Stroke::new(1.0_f32, p.outline_variant)
-                        };
-                        let btn = egui::Button::new(semibold(label, 12.5, fg))
-                            .fill(fill)
-                            .stroke(stroke)
-                            .rounding(Rounding::same(7.0))
-                            .min_size(Vec2::new(66.0, 30.0));
-                        if ui.add(btn).clicked() && !active {
+                        let clicked =
+                            segment_button(ui, p, label, active, ButtonSize::Small, 72.0).clicked();
+                        if clicked && !active {
                             app.settings.theme = mode;
                             *changed = true;
                         }
@@ -167,9 +153,9 @@ fn render_color_palette_row(
                     let mut color_edited = false;
 
                     egui::Frame::none()
-                        .fill(p.surface_low)
-                        .rounding(Rounding::same(8.0))
-                        .stroke(Stroke::new(1.0_f32, p.outline_variant))
+                        .fill(p.chip_fill)
+                        .rounding(Rounding::same(10.0))
+                        .stroke(Stroke::new(1.0_f32, p.control_edge))
                         .inner_margin(Margin::symmetric(12.0, 10.0))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
@@ -303,19 +289,21 @@ fn preset_chip(
 
     if ui.is_rect_visible(rect) {
         let fill = if selected {
-            p.surface_container
+            p.primary_tint
         } else if response.hovered() {
-            p.surface_low
+            p.control_fill_hover
         } else {
-            p.surface_lowest
+            p.control_fill
         };
         let stroke = if selected {
-            Stroke::new(1.5_f32, p.primary)
+            Stroke::new(1.0_f32, p.primary)
+        } else if response.hovered() {
+            Stroke::new(1.0_f32, p.control_edge_strong)
         } else {
-            Stroke::new(1.0_f32, p.outline_variant)
+            Stroke::new(1.0_f32, p.control_edge)
         };
         let painter = ui.painter();
-        painter.rect(rect, Rounding::same(7.0), fill, stroke);
+        painter.rect(rect, Rounding::same(8.0), fill, stroke);
 
         let cy = rect.center().y;
         let x0 = rect.left() + pad_x + 5.0;
@@ -366,15 +354,11 @@ fn compact_color_chip(
 
     ui.allocate_ui(Vec2::new(chip_w, 26.0), |ui| {
         egui::Frame::none()
-            .fill(p.surface_lowest)
-            .rounding(Rounding::same(6.0))
+            .fill(p.control_fill)
+            .rounding(Rounding::same(8.0))
             .stroke(Stroke::new(
                 1.0_f32,
-                if modified {
-                    p.primary
-                } else {
-                    p.outline_variant
-                },
+                if modified { p.primary } else { p.control_edge },
             ))
             .inner_margin(Margin::symmetric(7.0, 4.0))
             .show(ui, |ui| {

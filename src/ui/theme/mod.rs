@@ -3,10 +3,11 @@ pub mod widgets;
 
 pub use presets::{active_theme_colors, preset_colors};
 pub use widgets::{
-    card_frame, card_header_frame, destructive_button, divider, glass_panel_frame,
-    modal_card_frame, page_container, page_header, pill_badge, primary_button, row_danger_button,
-    row_primary_button, row_secondary_button, secondary_button, styled_text_edit, table_card_frame,
-    table_header_cell, toggle_switch, CONTROL_HEIGHT,
+    card_frame, card_header_frame, chip_button, destructive_button, divider, glass_button,
+    glass_panel_frame, modal_card_frame, page_container, page_header, pill_badge, primary_button,
+    row_danger_button, row_primary_button, row_secondary_button, secondary_button, segment_button,
+    styled_text_edit, table_card_frame, table_header_cell, toggle_switch, ButtonKind, ButtonSize,
+    CARD_ROUNDING, CONTROL_HEIGHT,
 };
 
 use eframe::egui::{
@@ -57,6 +58,22 @@ pub struct Palette {
     pub glass_inner: Color32,
     /// Stronger inner tint for the selected item in a glass list (sidebar nav).
     pub glass_selected: Color32,
+    /// Interactive controls (secondary buttons, inputs, checkboxes): a translucent
+    /// fill that frosts over whatever pane or canvas it sits on.
+    pub control_fill: Color32,
+    pub control_fill_hover: Color32,
+    /// Hairline around controls; derived from the text color so it stays visible
+    /// on both the canvas and inside a glass card.
+    pub control_edge: Color32,
+    pub control_edge_strong: Color32,
+    /// Neutral translucent chip/badge background.
+    pub chip_fill: Color32,
+    /// Primary-tinted fill for selected chips/filters.
+    pub primary_tint: Color32,
+    /// Destructive controls: a frosted red tint instead of a solid block.
+    pub danger_fill: Color32,
+    pub danger_fill_hover: Color32,
+    pub danger_edge: Color32,
     /// Canvas blob colors painted behind every pane.
     pub canvas_blobs: [Color32; 3],
     pub is_dark: bool,
@@ -66,6 +83,9 @@ pub struct Palette {
 /// reduced-transparency fallback (0.95).
 const GLASS_ALPHA: u8 = 184;
 const GLASS_ALPHA_REDUCED: u8 = 242;
+/// Controls sit a little more opaque than panes so labels stay crisp.
+const CONTROL_ALPHA: u8 = 204;
+const CONTROL_ALPHA_HOVER: u8 = 232;
 
 /// Translucent color premultiplied in gamma space, so `a` reads as plain CSS-style
 /// opacity. (`Color32::from_rgba_unmultiplied` premultiplies in linear space, which
@@ -114,6 +134,8 @@ impl Palette {
     pub fn with_reduced_transparency(mut self) -> Self {
         self.glass_fill = with_alpha(self.surface_lowest, GLASS_ALPHA_REDUCED);
         self.glass_fill_strong = with_alpha(self.surface_lowest, GLASS_ALPHA_REDUCED.max(250));
+        self.control_fill = with_alpha(self.surface_lowest, GLASS_ALPHA_REDUCED);
+        self.control_fill_hover = with_alpha(self.surface_lowest, 255);
         self
     }
 
@@ -209,9 +231,9 @@ impl Palette {
             tint(255, 255, 255, 128) // 0.5
         };
         let glass_shadow = if dark_glass {
-            Color32::from_black_alpha(92) // 0.36
+            Color32::from_black_alpha(40) // 0.16
         } else {
-            Color32::from_black_alpha(20) // 0.08
+            Color32::from_black_alpha(10) // 0.04
         };
         let glass_inner = if dark_glass {
             tint(255, 255, 255, 14)
@@ -223,6 +245,28 @@ impl Palette {
         } else {
             tint(255, 255, 255, 190)
         };
+        let text = rgb(c.text);
+        let control_fill = with_alpha(card, CONTROL_ALPHA);
+        let control_fill_hover = with_alpha(card, CONTROL_ALPHA_HOVER);
+        let control_edge = with_alpha(text, if dark_glass { 34 } else { 30 });
+        let control_edge_strong = with_alpha(text, if dark_glass { 64 } else { 56 });
+        let chip_fill = with_alpha(text, if dark_glass { 22 } else { 16 });
+        // Tinted controls: mix the accent into the frosted fill itself (then apply
+        // the control opacity) so they read as tinted glass over any background,
+        // instead of a thin color wash that turns muddy over the canvas blobs.
+        let tinted = |accent: [u8; 3], t: f32, a: u8| {
+            let mixed = blend_rgb(c.card, accent, t);
+            with_alpha(mixed, a)
+        };
+        let (tint_amt, tint_hover) = if dark_glass {
+            (0.22, 0.32)
+        } else {
+            (0.12, 0.20)
+        };
+        let primary_tint = tinted(c.primary, tint_amt, CONTROL_ALPHA);
+        let danger_fill = tinted(c.error, tint_amt, CONTROL_ALPHA);
+        let danger_fill_hover = tinted(c.error, tint_hover, CONTROL_ALPHA_HOVER);
+        let danger_edge = with_alpha(rgb(c.error), if dark_glass { 110 } else { 90 });
         let blob_alpha: u8 = if dark_glass { 140 } else { 120 };
         let canvas_blobs = [
             with_alpha(rgb(c.primary), blob_alpha),
@@ -264,6 +308,15 @@ impl Palette {
             glass_shadow,
             glass_inner,
             glass_selected,
+            control_fill,
+            control_fill_hover,
+            control_edge,
+            control_edge_strong,
+            chip_fill,
+            primary_tint,
+            danger_fill,
+            danger_fill_hover,
+            danger_edge,
             canvas_blobs,
             is_dark: dark_glass,
         }
@@ -345,54 +398,58 @@ pub fn apply_stitch_theme(ctx: &egui::Context, settings: &AppSettings) {
     };
 
     visuals.override_text_color = Some(p.on_surface);
-    visuals.panel_fill = p.surface;
-    visuals.window_fill = p.surface_lowest;
-    visuals.extreme_bg_color = match mode {
-        ThemeMode::Light => p.surface_lowest,
-        ThemeMode::Dark => {
-            let s = p.surface;
-            Color32::from_rgb(
-                s.r().saturating_sub(4),
-                s.g().saturating_sub(4),
-                s.b().saturating_sub(4),
-            )
-        }
-    };
-    visuals.faint_bg_color = p.surface_low;
+    visuals.panel_fill = Color32::TRANSPARENT;
+    visuals.window_fill = p.glass_fill_strong;
     visuals.window_rounding = Rounding::same(16.0);
     visuals.window_stroke = Stroke::new(1.0_f32, p.glass_edge);
-    visuals.window_fill = p.glass_fill_strong;
-    visuals.panel_fill = Color32::TRANSPARENT;
+    visuals.window_shadow = egui::epaint::Shadow {
+        offset: Vec2::new(0.0, 6.0),
+        blur: 28.0,
+        spread: 0.0,
+        color: p.glass_shadow,
+    };
+    visuals.popup_shadow = visuals.window_shadow;
+    // Text inputs, combo boxes and color pickers draw on extreme_bg_color.
+    visuals.extreme_bg_color = p.control_fill;
+    visuals.faint_bg_color = p.chip_fill;
+    visuals.code_bg_color = p.chip_fill;
 
-    visuals.widgets.noninteractive.bg_fill = p.surface_low;
-    visuals.widgets.noninteractive.weak_bg_fill = p.surface_low;
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.outline_variant);
-    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.on_surface);
-    visuals.widgets.noninteractive.rounding = Rounding::same(9.0);
+    let rounding = Rounding::same(9.0);
+    let w = &mut visuals.widgets;
 
-    visuals.widgets.inactive.bg_fill = p.surface_lowest;
-    visuals.widgets.inactive.weak_bg_fill = p.surface_lowest;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, p.outline_variant);
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, p.on_surface);
-    visuals.widgets.inactive.rounding = Rounding::same(9.0);
+    w.noninteractive.bg_fill = p.chip_fill;
+    w.noninteractive.weak_bg_fill = p.chip_fill;
+    w.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.control_edge);
+    w.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.on_surface);
+    w.noninteractive.rounding = rounding;
 
-    visuals.widgets.hovered.bg_fill = p.surface_container;
-    visuals.widgets.hovered.weak_bg_fill = p.surface_container;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, p.outline);
-    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, p.on_surface);
-    visuals.widgets.hovered.rounding = Rounding::same(9.0);
+    w.inactive.bg_fill = p.control_fill;
+    w.inactive.weak_bg_fill = p.control_fill;
+    w.inactive.bg_stroke = Stroke::new(1.0_f32, p.control_edge);
+    w.inactive.fg_stroke = Stroke::new(1.0_f32, p.on_surface);
+    w.inactive.rounding = rounding;
+    w.inactive.expansion = 0.0;
 
-    visuals.widgets.active.bg_fill = p.surface_high;
-    visuals.widgets.active.weak_bg_fill = p.surface_high;
-    visuals.widgets.active.bg_stroke = Stroke::new(1.5_f32, p.primary);
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, p.on_surface);
-    visuals.widgets.active.rounding = Rounding::same(9.0);
+    w.hovered.bg_fill = p.control_fill_hover;
+    w.hovered.weak_bg_fill = p.control_fill_hover;
+    w.hovered.bg_stroke = Stroke::new(1.0_f32, p.control_edge_strong);
+    w.hovered.fg_stroke = Stroke::new(1.0_f32, p.on_surface);
+    w.hovered.rounding = rounding;
+    w.hovered.expansion = 0.0;
 
-    visuals.widgets.open.bg_fill = p.surface_lowest;
-    visuals.widgets.open.weak_bg_fill = p.surface_lowest;
-    visuals.widgets.open.bg_stroke = Stroke::new(1.5_f32, p.primary);
-    visuals.widgets.open.fg_stroke = Stroke::new(1.0_f32, p.on_surface);
-    visuals.widgets.open.rounding = Rounding::same(9.0);
+    w.active.bg_fill = p.control_fill_hover;
+    w.active.weak_bg_fill = p.control_fill_hover;
+    w.active.bg_stroke = Stroke::new(1.5_f32, p.primary);
+    w.active.fg_stroke = Stroke::new(1.0_f32, p.on_surface);
+    w.active.rounding = rounding;
+    w.active.expansion = 0.0;
+
+    w.open.bg_fill = p.control_fill_hover;
+    w.open.weak_bg_fill = p.control_fill_hover;
+    w.open.bg_stroke = Stroke::new(1.5_f32, p.primary);
+    w.open.fg_stroke = Stroke::new(1.0_f32, p.on_surface);
+    w.open.rounding = rounding;
+    w.open.expansion = 0.0;
 
     visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(
         p.primary.r(),
@@ -574,12 +631,7 @@ pub fn tunnel_status_style(
             "Disconnecting...",
         ),
         TunnelState::Error { .. } => (p.error_container, p.on_error_container, p.error, "Error"),
-        TunnelState::Disconnected => (
-            p.surface_container,
-            p.on_surface_variant,
-            p.outline,
-            "Disconnected",
-        ),
+        TunnelState::Disconnected => (p.chip_fill, p.on_surface_variant, p.outline, "Disconnected"),
     }
 }
 
